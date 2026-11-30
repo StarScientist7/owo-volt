@@ -105,8 +105,9 @@ class MainActivity : Activity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Hud.BG))
         val frame = FrameLayout(this); frame.addView(LiveBg(this))
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(28), dp(22), dp(16)) }
-        val title = Hud.text(this, "◢ OWO//VOLT", 32f, Hud.CYAN, glow = true, bold = true)
-        root.addView(title); Fx.neon(title, Hud.CYAN)
+        val bolt = LightningTitle(this, "◢ OWO//VOLT")   // ⚡ bolts crackle across the title
+        root.addView(bolt, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = -dp(10); topMargin = -dp(10); bottomMargin = -dp(10) })
+        val title = bolt
         val sub = Hud.text(this, "BATTERY · POWER-CUT MONITOR", 11f, Hud.DIM).apply { letterSpacing = 0.15f }
         root.addView(sub)
         val rule = View(this).apply { setBackgroundColor(Hud.a(Hud.CYAN, 0x88)); pivotX = 0f }
