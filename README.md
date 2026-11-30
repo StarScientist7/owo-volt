@@ -5,7 +5,7 @@
 Part of the **OWO** family, alongside [OWO TIK](https://github.com/StarScientist7/owo-tik).
 
 <p align="center">
-  <img src="docs/screens/main.png" width="30%"> <img src="docs/screens/terminal.png" width="30%"> <img src="docs/screens/crimson.png" width="30%">
+  <img src="docs/screens/main.png" width="23%"> <img src="docs/screens/storm.png" width="23%"> <img src="docs/screens/terminal.png" width="23%"> <img src="docs/screens/crimson.png" width="23%">
 </p>
 
 ## What it does
@@ -31,7 +31,7 @@ Arm it while charging in a public place (it asks every time you plug in). If the
 ### Also
 - 🔋 **Low battery** warnings at 20% and 10%, and 🌡 **too hot** warnings at 45 °C
 - Live gauge: charge %, current in mA / W, temperature, voltage and health
-- **5 theme packs** with a live animated background (or STILL to save battery)
+- **5 theme packs** with a live animated background: ⚡ **lightning storms** strike down the screen and crackle across the title (or choose STILL to save battery)
 
 ## Install
 

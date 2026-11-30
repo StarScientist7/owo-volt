@@ -39,6 +39,69 @@ class LiveBg(c: Context) : View(c) {
     private val rainA = if (Hud.theme.rain > 15) 90 else 40
     private val live = Themes.live(c)
 
+    // ---------- ⚡ storm: real lightning striking down the background ----------
+    private val boltGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val boltCore = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = 0xFFFFFFFF.toInt() }
+    private val sky = Paint()
+    private val storm = Random(SystemClock.uptimeMillis())
+    private val strikes = mutableListOf<Pair<android.graphics.Path, Float>>()   // path, thickness
+    private var strikeAt = -10_000L
+    private var nextStrike = SystemClock.uptimeMillis() + 2500
+
+    private fun newStrike(now: Long) {
+        strikes.clear(); strikeAt = now
+        val w = width.toFloat(); val h = height.toFloat()
+        val x0 = w * (0.1f + storm.nextFloat() * 0.8f)
+        val main = bolt(x0, -10f, x0 + (storm.nextFloat() - 0.5f) * w * 0.6f, h * (0.55f + storm.nextFloat() * 0.4f), w * 0.35f, 7)
+        strikes += main.first to 1f
+        repeat(2 + storm.nextInt(3)) {                       // forks
+            val pts = main.second; val (bx, by) = pts[pts.size / 6 + storm.nextInt(pts.size / 2)]
+            val len = h * (0.12f + storm.nextFloat() * 0.25f)
+            strikes += bolt(bx, by, bx + (storm.nextFloat() - 0.5f) * len * 1.4f, by + len, len * 0.5f, 5).first to 0.5f
+        }
+        nextStrike = now + 5000 + storm.nextInt(9000)          // next in 5–14 s
+    }
+
+    /** midpoint displacement: the jagged shape of real lightning */
+    private fun bolt(x0: Float, y0: Float, x1: Float, y1: Float, spread: Float, depth: Int): Pair<android.graphics.Path, List<Pair<Float, Float>>> {
+        var pts = listOf(x0 to y0, x1 to y1); var sp = spread
+        repeat(depth) {
+            val out = mutableListOf(pts[0])
+            for (i in 0 until pts.size - 1) {
+                val (ax, ay) = pts[i]; val (bx, by) = pts[i + 1]
+                out += ((ax + bx) / 2 + (storm.nextFloat() - 0.5f) * sp) to ((ay + by) / 2 + (storm.nextFloat() - 0.5f) * sp * 0.25f)
+                out += pts[i + 1]
+            }
+            pts = out; sp *= 0.52f
+        }
+        val p = android.graphics.Path(); p.moveTo(pts[0].first, pts[0].second); pts.drop(1).forEach { p.lineTo(it.first, it.second) }
+        return p to pts
+    }
+
+    /** flash pattern of a real strike: bright, dark, bright again, fade */
+    private fun strikeLight(age: Long): Float = when {
+        age < 70 -> 1f
+        age < 130 -> 0.15f
+        age < 190 -> 0.9f
+        age < 700 -> (1f - (age - 190) / 510f) * 0.7f
+        else -> 0f
+    }
+
+    private fun drawStorm(cv: Canvas, now: Long) {
+        if (now >= nextStrike && width > 0) newStrike(now)
+        val k = strikeLight(now - strikeAt)
+        if (k <= 0f) return
+        // the whole sky lights up
+        sky.color = Hud.a(Hud.CYAN, (60 * k).toInt()); cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), sky)
+        for ((path, thick) in strikes) {
+            boltGlow.color = Hud.CYAN; boltGlow.alpha = (170 * k).toInt(); boltGlow.strokeWidth = 7 * d * thick
+            boltGlow.setShadowLayer(24 * d * thick, 0f, 0f, Hud.CYAN)
+            cv.drawPath(path, boltGlow)
+            boltCore.alpha = (255 * k).toInt(); boltCore.strokeWidth = 2.2f * d * thick
+            cv.drawPath(path, boltCore)
+        }
+    }
+
     override fun onDraw(cv: Canvas) {
         val t = (SystemClock.uptimeMillis() - t0) / 1000f
         val w = width.toFloat(); val h = height.toFloat()
@@ -66,6 +129,7 @@ class LiveBg(c: Context) : View(c) {
         arc.set(rx - 60 * d, ry - 60 * d, rx + 60 * d, ry + 60 * d)
         ring.color = Hud.MAGENTA; ring.alpha = 90
         cv.drawArc(arc, (t * 90) % 360, 50f, false, ring)
+        if (live) drawStorm(cv, SystemClock.uptimeMillis())
         // particles rising, twinkling
         for (p in parts) {
             p.y -= p.v / 60f; if (p.y < -0.02f) { p.y = 1.02f; p.x = rnd.nextFloat() }
