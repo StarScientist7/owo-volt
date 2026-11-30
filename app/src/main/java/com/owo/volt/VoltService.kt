@@ -1,0 +1,83 @@
+package com.owo.volt
+
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.speech.tts.TextToSpeech
+import java.util.Locale
+
+/** Fast path: reacts the instant the charger changes, when HiOS lets it run.
+ *  The every-minute PollReceiver covers the times HiOS freezes this process. */
+class VoltService : Service() {
+    private lateinit var voice: Voice
+    private var tts: TextToSpeech? = null
+
+    private val h = android.os.Handler(android.os.Looper.getMainLooper())
+    private lateinit var theft: Theft
+    private var lastPlugged: Boolean? = null
+    private val decide: Runnable = Runnable { run(Brain.tick(this)) }
+
+    /** do what the brain says; if a power-cut decision is pending, look again when it's due */
+    private fun run(out: Brain.Out) {
+        Brain.perform(this, out, voice, { tts }) {}
+        out.recheckMs?.let { h.removeCallbacks(decide); h.postDelayed(decide, it) }
+    }
+
+    private val rx = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_SCREEN_OFF, Intent.ACTION_USER_PRESENT -> Brain.screen(c, i.action!!)
+                else -> {
+                    val plugged = (c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                        ?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+                    if ((i.action == Intent.ACTION_POWER_DISCONNECTED || (lastPlugged == true && !plugged))) theft.onUnplugged()
+                    if (i.action != Intent.ACTION_POWER_DISCONNECTED) lastPlugged = plugged else lastPlugged = false
+                    run(Brain.tick(c))
+                }
+            }
+        }
+    }
+
+    override fun onBind(i: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startForeground(Notes.STATUS, Notes.statusNote(this, "watching battery…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        voice = Voice(this)
+        theft = Theft(this, voice)
+        tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts?.language = Locale.US }
+        registerReceiver(rx, IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED); addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT) })
+        Brain.screen(this, if (getSystemService(android.os.PowerManager::class.java).isInteractive) Intent.ACTION_SCREEN_ON else Intent.ACTION_SCREEN_OFF)
+        Brain.schedule(this)
+    }
+
+    override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        when (i?.action) {
+            ACT_ARM -> theft.arm()
+            ACT_DISARM -> theft.disarm(spoken = true)
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        h.removeCallbacksAndMessages(null)
+        try { unregisterReceiver(rx) } catch (_: Exception) {}
+        theft.release(); voice.stop(); tts?.shutdown(); super.onDestroy()
+    }
+
+    companion object {
+        const val ACT_ARM = "com.owo.volt.ARM"; const val ACT_DISARM = "com.owo.volt.DISARM"
+        fun start(c: Context, act: String? = null) {
+            c.startForegroundService(Intent(c, VoltService::class.java).also { if (act != null) it.action = act }); Brain.schedule(c) }
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) { VoltService.start(c) }
+}
