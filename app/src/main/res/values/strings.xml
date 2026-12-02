@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">OWO VOLT</string>
+    <string name="app_name">OWO Volt</string>
     <string name="keepalive_desc">Keep-alive only. Stops HiOS (and similar systems) from freezing OWO VOLT, so the unplug alarm and power-cut timer keep working in the background. It reads nothing: no screen content, no typing, no other apps.</string>
 </resources>

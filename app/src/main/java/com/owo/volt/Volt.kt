@@ -50,6 +50,10 @@ object Volt {
     fun cuts(c: Context): List<Cut> = logFile(c).takeIf { it.exists() }?.readLines()?.mapNotNull { l ->
         l.split('\t').takeIf { it.size >= 3 }?.let { Cut(it[0].toLong(), it[1].toLong(), it[2]) } }.orEmpty()
     fun addCut(c: Context, start: Long, end: Long, how: String) = logFile(c).appendText("$start\t$end\t$how\n")
+    fun removeCut(c: Context, start: Long) {
+        val f = logFile(c); if (!f.exists()) return
+        f.writeText(f.readLines().filterNot { it.startsWith("$start\t") }.joinToString("") { "$it\n" })
+    }
 
     /** power is off right now since this time (0 = power is on). A file, not prefs: several processes share it. */
     private fun cutFile(c: Context) = File(c.filesDir, "cut-now.txt")

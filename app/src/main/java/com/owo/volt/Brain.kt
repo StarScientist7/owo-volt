@@ -26,6 +26,7 @@ import java.util.Locale
  */
 object Brain {
     private const val POLL_MS = 60_000L
+    const val ASK_MS = 5 * 60_000L      // no answer in 5 minutes = decided automatically
     const val DECIDE_MS = 20_000L      // wait this long after the charger drops (HiOS charging animation lasts ~10 s)
     private const val IN_USE_MS = 3_000L
 
@@ -44,7 +45,8 @@ object Brain {
                      var unpluggedAt: Long = 0, var askedCut: Boolean = false, var lastNote: String = "",
                      // screen tracking (HiOS lights the screen on every plug/unplug, so "screen on" alone means nothing)
                      var screenOn: Boolean = false, var screenOnAt: Long = 0, var unlockAt: Long = 0,
-                     var pendingCut: Boolean = false)
+                     var pendingCut: Boolean = false, var askStart: Long = 0, var askEnd: Long = 0,
+                     var askAt: Long = 0, var askAlarm: Boolean = false)
 
     // ---------- state file (cross-process lock) ----------
     private fun <T> locked(c: Context, f: (State) -> T): T {
@@ -61,7 +63,8 @@ object Brain {
         State(if (j.has("plugged")) j.getBoolean("plugged") else null, j.optBoolean("alarmed"), j.optInt("alarmCount"),
             j.optLong("lastAlarm"), j.optInt("lowDone", 101), j.optBoolean("hotDone"), j.optLong("unpluggedAt"),
             j.optBoolean("askedCut"), j.optString("lastNote"), j.optBoolean("screenOn"), j.optLong("screenOnAt"),
-            j.optLong("unlockAt"), j.optBoolean("pendingCut"))
+            j.optLong("unlockAt"), j.optBoolean("pendingCut"), j.optLong("askStart"), j.optLong("askEnd"),
+            j.optLong("askAt"), j.optBoolean("askAlarm"))
     } catch (_: Exception) { State() }
 
     private fun save(f: File, s: State) = f.writeText(JSONObject().apply {
@@ -69,6 +72,7 @@ object Brain {
         put("lastAlarm", s.lastAlarm); put("lowDone", s.lowDone); put("hotDone", s.hotDone)
         put("unpluggedAt", s.unpluggedAt); put("askedCut", s.askedCut); put("lastNote", s.lastNote)
         put("screenOn", s.screenOn); put("screenOnAt", s.screenOnAt); put("unlockAt", s.unlockAt); put("pendingCut", s.pendingCut)
+        put("askStart", s.askStart); put("askEnd", s.askEnd); put("askAt", s.askAt); put("askAlarm", s.askAlarm)
     }.toString())
 
     // ---------- what to say / show (collected, then done outside the lock) ----------
@@ -87,7 +91,10 @@ object Brain {
             // ---- charger events ----
             if (was == false && b.plugged) {                      // plugged in / power came back
                 s.alarmed = false; s.alarmCount = 0; s.lowDone = 101; s.askedCut = false; s.pendingCut = false
-                cancel(c, Notes.ASK)
+                if (s.askStart > 0 && s.askEnd == 0L && Volt.cutStart(c) == 0L) {
+                    s.askEnd = now; s.askAt = now; val a = s.askStart; val al = s.askAlarm
+                    out.notes += { Notes.askAfter(c, a, now, al) }
+                }
                 if (!Theft.armed(c)) out.notes += { Notes.askTheft(c) }       // "turn on the theft alarm?"
                 val start = Volt.cutStart(c)
                 if (start > 0) endCut(c, start, now, out)
@@ -96,20 +103,28 @@ object Brain {
                 s.unpluggedAt = now
                 cancel(c, Notes.ARM_ASK)
                 if (s.alarmed) cancel(c, Notes.FULL)
-                // HiOS lights the screen for ~10 s on every unplug, and screen broadcasts arrive late,
-                // so we don't judge now: we look again in 20 s.
-                if (!Theft.armed(c)) s.pendingCut = true          // while anti-theft is armed, an unplug is its business
+                // never guess (pulling the plug at 100% with the screen off looked like a cut): always ask.
+                // while anti-theft is armed, an unplug is its business.
+                if (!Theft.armed(c) && Volt.cutStart(c) == 0L) {
+                    // unplugged after the "battery full" alarm = almost surely you, not the mains
+                    s.askStart = now; s.askEnd = 0; s.askAt = now; s.askAlarm = s.alarmed
+                    val al = s.askAlarm
+                    out.notes += { Notes.ask(c, now, al) }
+                }
             }
             s.plugged = b.plugged
-            // ---- the 15-second power-cut decision ----
-            if (s.pendingCut && !b.plugged && now - s.unpluggedAt >= DECIDE_MS) {
-                s.pendingCut = false
-                val inUse = c.getSystemService(PowerManager::class.java).isInteractive || s.unlockAt >= s.unpluggedAt - IN_USE_MS
-                if (inUse) { if (!s.alarmed) { s.askedCut = true; Notes.ask(c) } }     // phone in use / unlocked: you unplugged it
-                else if (Volt.cutStart(c) == 0L) startCut(c, s.unpluggedAt, "auto", out)   // screen dark, nobody came: power cut
+            // ---- unanswered for 5 minutes: decide automatically ----
+            if (s.askStart > 0 && now - s.askAt >= ASK_MS) {
+                cancel(c, Notes.ASK)
+                if (!s.askAlarm) {
+                    if (s.askEnd > 0) {                                     // power already back: log it after the fact
+                        Volt.addCut(c, s.askStart, s.askEnd, "auto")
+                        val st = s.askStart; val e = s.askEnd; out.notes += { Notes.back(c, st, e) }
+                    } else if (Volt.cutStart(c) == 0L && !b.plugged) startCut(c, s.askStart, "auto", out)
+                }
+                s.askStart = 0; s.askEnd = 0
             }
-
-            if (s.pendingCut) out.recheckMs = (DECIDE_MS - (now - s.unpluggedAt)).coerceAtLeast(0) + 500
+            if (s.askStart > 0) out.recheckMs = (ASK_MS - (now - s.askAt)).coerceAtLeast(0) + 500
             // ---- unplug alarm ----
             if (b.plugged && b.level >= Volt.target(c)) {
                 if (!s.alarmed || (s.alarmCount < 5 && now - s.lastAlarm >= 55_000)) {
@@ -144,9 +159,19 @@ object Brain {
         locked(c) { s ->
             when (act) {
                 Notes.ACT_STOP_ALARM -> { s.alarmCount = 99; cancel(c, Notes.FULL) }
-                Notes.ACT_YES_CUT -> { cancel(c, Notes.ASK); if (Volt.cutStart(c) == 0L && s.plugged == false)
-                    startCut(c, s.unpluggedAt.takeIf { it > 0 } ?: now, "manual", out); Unit }
-                Notes.ACT_NO_CUT -> cancel(c, Notes.ASK)
+                Notes.ACT_YES_CUT -> {
+                    cancel(c, Notes.ASK)
+                    val start = s.askStart.takeIf { it > 0 } ?: s.unpluggedAt.takeIf { it > 0 } ?: now
+                    when {
+                        s.askEnd > 0 -> {                                   // power already came back: log it after the fact
+                            Volt.addCut(c, start, s.askEnd, "manual")
+                            val e = s.askEnd; out.notes += { Notes.back(c, start, e) }
+                        }
+                        Volt.cutStart(c) == 0L && s.plugged == false -> startCut(c, start, "manual", out)
+                    }
+                    s.askStart = 0; s.askEnd = 0
+                }
+                Notes.ACT_NO_CUT -> { cancel(c, Notes.ASK); s.askStart = 0; s.askEnd = 0 }
                 Notes.ACT_NO_ARM -> cancel(c, Notes.ARM_ASK)
                 Notes.ACT_END_CUT -> { Volt.cutStart(c).takeIf { it > 0 }?.let { endCut(c, it, now, out, spoken = false) } }
                 else -> {}
@@ -155,6 +180,11 @@ object Brain {
         }
         return out
     }
+
+    /** the open "was that a power cut?" question for the app screen: (start, end or 0), or null */
+    data class Question(val start: Long, val end: Long, val deadline: Long, val afterAlarm: Boolean)
+    fun pendingQuestion(c: Context): Question? = locked(c) { s ->
+        if (s.askStart > 0) Question(s.askStart, s.askEnd, s.askAt + ASK_MS, s.askAlarm) else null }
 
     private fun startCut(c: Context, start: Long, how: String, out: Out) {
         Volt.setCut(c, start, how)

@@ -1,107 +1,116 @@
 package com.owo.volt
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.*
 import android.os.SystemClock
-import android.widget.FrameLayout
-import android.widget.TextView
+import android.view.View
+import kotlin.math.hypot
 import kotlin.random.Random
 
-/** The "◢ OWO//VOLT" title with electric bolts crackling across it every few seconds. */
-class LightningTitle(c: Context, text: String) : FrameLayout(c) {
-    val title: TextView = Hud.text(c, text, 32f, Hud.CYAN, glow = true, bold = true)
-    private val d = resources.displayMetrics.density
-    private val rnd = Random(SystemClock.uptimeMillis())
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val core = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = 0xFFFFFFFF.toInt() }
-    private val bolts = mutableListOf<Path>()
-    private var strikeAt = 0L
-    private var nextAt = SystemClock.uptimeMillis() + 1200
-    private var restrike = 0L           // a quick second flash, like real lightning
+/** Lightning only when something electrical happens: plug-in strike, needle sparks, power-cut storm, title crackle. */
+object Bolt {
+    val rnd = Random(SystemClock.uptimeMillis())
 
-    init {
-        setWillNotDraw(false)
-        clipChildren = false
-        val pad = (10 * d).toInt()
-        title.setPadding(pad, pad, pad, pad)          // room for the glow, so it never gets boxed in
-        addView(title, LayoutParams(-2, -2))
-    }
-
-    private fun textLeft() = title.left + title.paddingLeft.toFloat()
-    private fun textRight() = textLeft() + title.paint.measureText(title.text.toString())
-    private fun textTop() = title.top + title.paddingTop.toFloat()
-    private fun textBottom() = title.bottom - title.paddingBottom.toFloat()
-
-    override fun onDraw(cv: Canvas) {}   // bolts go on top of the text: dispatchDraw
-
-    override fun dispatchDraw(cv: Canvas) {
-        val now = SystemClock.uptimeMillis()
-        if (now >= nextAt) strike(now)
-        if (restrike in 1..now) { restrike = 0; strike(now, again = true) }
-
-        // title flashes white-hot during a strike, then settles back to its colour
-        val age = now - strikeAt
-        val hot = (1f - age / 260f).coerceIn(0f, 1f)
-        title.setTextColor(mix(Hud.CYAN, 0xFFFFFFFF.toInt(), hot * 0.85f))
-        title.setShadowLayer(14f + 8f * hot, 0f, 0f, Hud.CYAN)
-        super.dispatchDraw(cv)
-
-        if (bolts.isNotEmpty() && age < 420) {
-            val a = (1f - age / 420f).coerceIn(0f, 1f)
-            val flick = if ((age / 45) % 2 == 0L) 1f else 0.55f          // crackle
-            glow.color = Hud.CYAN; glow.alpha = (200 * a * flick).toInt(); glow.strokeWidth = 5 * d
-            glow.setShadowLayer(16 * d, 0f, 0f, Hud.CYAN)
-            core.alpha = (255 * a * flick).toInt(); core.strokeWidth = 1.6f * d
-            for (p in bolts) { cv.drawPath(p, glow); cv.drawPath(p, core) }
-        } else if (age >= 420) bolts.clear()
-        postInvalidateOnAnimation()
-    }
-
-    private fun strike(now: Long, again: Boolean = false) {
-        strikeAt = now
-        bolts.clear()
-        val l = textLeft(); val r = textRight(); val t = textTop(); val b = textBottom()
-        val w = r - l; val h = b - t
-        if (w <= 0) { nextAt = now + 500; return }
-        // main bolt: across the word, from near the top on one side to near the bottom on the other
-        val down = rnd.nextBoolean()
-        val main = jag(l + w * rnd.nextFloat() * 0.1f, if (down) t + h * 0.1f else b - h * 0.1f,
-                       r - w * rnd.nextFloat() * 0.15f, if (down) b - h * 0.15f else t + h * 0.15f, h * 1.3f, 4, t, b)
-        bolts += main.first
-        // a short branch forking off, staying on the word
-        if (rnd.nextFloat() < 0.7f) {
-            val (bx, by) = main.second[2 + rnd.nextInt(main.second.size - 4)]
-            bolts += jag(bx, by, (bx + w * (0.1f + rnd.nextFloat() * 0.15f)).coerceAtMost(r), if (by < t + h / 2) b - h * 0.05f else t + h * 0.05f,
-                         h * 0.7f, 3, t, b).first
-        }
-        if (!again) {
-            if (rnd.nextFloat() < 0.4f) restrike = now + 110          // double strike
-            nextAt = now + 1800 + rnd.nextInt(3200)                     // next one in 1.8–5 s
-        }
-    }
-
-    /** midpoint-displacement lightning between two points; returns the path and its points */
-    private fun jag(x0: Float, y0: Float, x1: Float, y1: Float, spread: Float, depth: Int, top: Float, bottom: Float): Pair<Path, List<Pair<Float, Float>>> {
-        var pts = listOf(x0 to y0, x1 to y1)
+    /** midpoint displacement, pushed sideways (perpendicular to the bolt) so any direction looks right */
+    fun jag(x0: Float, y0: Float, x1: Float, y1: Float, spread: Float, depth: Int): Pair<Path, List<PointF>> {
+        var pts = listOf(PointF(x0, y0), PointF(x1, y1))
         var s = spread
         repeat(depth) {
             val out = mutableListOf(pts[0])
             for (i in 0 until pts.size - 1) {
-                val (ax, ay) = pts[i]; val (bx, by) = pts[i + 1]
-                out += ((ax + bx) / 2 + (rnd.nextFloat() - 0.5f) * s * 0.15f) to
-                    ((ay + by) / 2 + (rnd.nextFloat() - 0.5f) * s).coerceIn(top, bottom)
-                out += pts[i + 1]
+                val a = pts[i]; val b = pts[i + 1]
+                val dx = b.x - a.x; val dy = b.y - a.y; val len = hypot(dx, dy).coerceAtLeast(1f)
+                val off = (rnd.nextFloat() - 0.5f) * s
+                out += PointF((a.x + b.x) / 2 - dy / len * off, (a.y + b.y) / 2 + dx / len * off)
+                out += b
             }
-            pts = out; s *= 0.5f
+            pts = out; s *= 0.55f
         }
-        val p = Path(); p.moveTo(pts[0].first, pts[0].second); pts.drop(1).forEach { p.lineTo(it.first, it.second) }
+        val p = Path(); p.moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { p.lineTo(it.x, it.y) }
         return p to pts
     }
 
-    private fun mix(a: Int, b: Int, t: Float): Int {
-        fun ch(sh: Int) = (((a shr sh) and 0xFF) * (1 - t) + ((b shr sh) and 0xFF) * t).toInt() shl sh
-        return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
+    /** a main bolt plus a few short forks */
+    fun strike(x0: Float, y0: Float, x1: Float, y1: Float, spread: Float, forks: Int): List<Pair<Path, Float>> {
+        val (main, pts) = jag(x0, y0, x1, y1, spread, 6)
+        val out = mutableListOf(main to 1f)
+        repeat(forks) {
+            val b = pts[pts.size / 5 + rnd.nextInt((pts.size * 3) / 5)]
+            val len = hypot(x1 - x0, y1 - y0) * (0.12f + rnd.nextFloat() * 0.18f)
+            val dirX = (x1 - x0) / hypot(x1 - x0, y1 - y0); val dirY = (y1 - y0) / hypot(x1 - x0, y1 - y0)
+            val side = if (rnd.nextBoolean()) 1 else -1
+            val ex = b.x + (dirX * 0.6f - dirY * 0.8f * side) * len; val ey = b.y + (dirY * 0.6f + dirX * 0.8f * side) * len
+            out += jag(b.x, b.y, ex, ey, len * 0.4f, 4).first to 0.5f
+        }
+        return out
+    }
+
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+
+    /** draw bolts with a soft coloured glow and a white-hot core; k = 0..1 brightness */
+    fun draw(c: Canvas, ctx: Context, bolts: List<Pair<Path, Float>>, color: Int, k: Float, width: Float = 1f) {
+        if (k <= 0f) return
+        val d = ctx.dp(1f)
+        for ((p, w) in bolts) {
+            glow.color = alpha(color, 0.55f * k); glow.strokeWidth = 5f * d * w * width
+            glow.setShadowLayer(12f * d * width, 0f, 0f, alpha(color, k))
+            c.drawPath(p, glow)
+            core.color = alpha(0xFFFFF6E5.toInt(), k); core.strokeWidth = 1.5f * d * w * width
+            c.drawPath(p, core)
+        }
+    }
+}
+
+/** Transparent layer on top of the whole screen for strikes between views, plus a soft panel flash. */
+class ArcLayer(ctx: Context) : View(ctx) {
+    private class Strike(val bolts: List<Pair<Path, Float>>, val born: Long, val life: Long, val color: Int, val width: Float)
+    private val strikes = mutableListOf<Strike>()
+    private var flashAt = 0L
+    private var flashColor = Pal.amber
+    private val p = Paint()
+
+    init { isClickable = false; isFocusable = false }
+
+    /** strike from one point to another (window coordinates of this layer) */
+    fun strike(x0: Float, y0: Float, x1: Float, y1: Float, color: Int = Pal.amber, forks: Int = 2,
+               life: Long = 380, width: Float = 1f, delay: Long = 0) {
+        val spread = hypot(x1 - x0, y1 - y0) * 0.22f
+        strikes += Strike(Bolt.strike(x0, y0, x1, y1, spread, forks), SystemClock.uptimeMillis() + delay, life, color, width)
+        postInvalidateOnAnimation()
+    }
+
+    fun flash(color: Int = Pal.amber) { flashColor = color; flashAt = SystemClock.uptimeMillis(); postInvalidateOnAnimation() }
+
+    /** centre of a view, in this layer's coordinates */
+    fun centre(v: View): PointF {
+        val a = IntArray(2); val me = IntArray(2)
+        v.getLocationInWindow(a); getLocationInWindow(me)
+        return PointF(a[0] - me[0] + v.width / 2f, a[1] - me[1] + v.height / 2f)
+    }
+    fun topLeft(v: View): PointF {
+        val a = IntArray(2); val me = IntArray(2)
+        v.getLocationInWindow(a); getLocationInWindow(me)
+        return PointF((a[0] - me[0]).toFloat(), (a[1] - me[1]).toFloat())
+    }
+
+    override fun onDraw(c: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        val fa = now - flashAt
+        if (flashAt > 0 && fa < 320) {
+            p.color = alpha(flashColor, 0.10f * (1f - fa / 320f)); c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+        }
+        strikes.removeAll { now - it.born > it.life }
+        for (s in strikes) {
+            val age = now - s.born
+            if (age < 0) continue
+            val flick = if ((age / 45) % 2 == 0L) 1f else 0.55f          // crackle
+            Bolt.draw(c, context, s.bolts, s.color, (1f - age.toFloat() / s.life) * flick, s.width)
+        }
+        if (strikes.isNotEmpty() || (flashAt > 0 && fa < 320)) postInvalidateOnAnimation()
     }
 }

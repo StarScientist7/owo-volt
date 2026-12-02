@@ -1,0 +1,290 @@
+package com.owo.volt
+
+// OWO Volt "instrument panel" kit: graphite, one warm amber filament colour,
+// signal red only for danger, green only for full/safe. Cockpit font: B612 (Airbus, SIL OFL).
+
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.app.Dialog
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.*
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.net.Uri
+import android.view.Gravity
+import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import kotlin.math.roundToInt
+
+object Pal {
+    const val bg = 0xFF0D0E10.toInt()
+    const val panel = 0xFF16181B.toInt()
+    const val face = 0xFF121417.toInt()
+    const val line = 0xFF2A2E33.toInt()
+    const val screw = 0xFF3A3F46.toInt()
+    const val ink = 0xFFE9E5DA.toInt()
+    const val muted = 0xFF7E838A.toInt()
+    const val amber = 0xFFF2A541.toInt()
+    const val red = 0xFFE5484D.toInt()
+    const val green = 0xFF4CB86B.toInt()
+    const val onAmber = 0xFF15110A.toInt()
+}
+
+object Fonts {
+    lateinit var main: Typeface; lateinit var bold: Typeface
+    lateinit var mono: Typeface; lateinit var monoBold: Typeface
+    fun load(ctx: Context) {
+        if (::main.isInitialized) return
+        main = Typeface.createFromAsset(ctx.assets, "fonts/b612.ttf")
+        bold = Typeface.createFromAsset(ctx.assets, "fonts/b612-bold.ttf")
+        mono = Typeface.createFromAsset(ctx.assets, "fonts/b612-mono.ttf")
+        monoBold = Typeface.createFromAsset(ctx.assets, "fonts/b612-mono-bold.ttf")
+    }
+}
+
+fun Context.dp(v: Float) = v * resources.displayMetrics.density
+fun Context.dpi(v: Number) = dp(v.toFloat()).roundToInt()
+fun alpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((a * 255).roundToInt() shl 24)
+fun shape(color: Int, radius: Float, stroke: Int = 0, strokeColor: Int = 0) = GradientDrawable().apply {
+    setColor(color); cornerRadius = radius; if (stroke > 0) setStroke(stroke, strokeColor)
+}
+fun ripple(content: Drawable?, radius: Float) =
+    RippleDrawable(ColorStateList.valueOf(alpha(Pal.amber, 0.18f)), content, shape(Color.WHITE, radius))
+fun Context.label(text: CharSequence, sp: Float, color: Int = Pal.ink, tf: Typeface = Fonts.main) = TextView(this).apply {
+    this.text = text; textSize = sp; setTextColor(color); typeface = tf
+}
+/** engraved label: small, bold, wide-spaced capitals */
+fun Context.caps(text: String, color: Int = Pal.muted) = label(text.uppercase(), 10f, color, Fonts.bold).apply {
+    letterSpacing = 0.22f
+}
+fun lin(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
+const val MATCH = -1
+const val WRAP = -2
+
+/** A panel module: graphite plate, hairline border, four screw heads in the corners. */
+class ModuleBg(private val ctx: Context, var border: Int = Pal.line, var fill: Int = Pal.panel,
+               private val screws: Boolean = true) : Drawable() {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF()
+    override fun draw(c: Canvas) {
+        val b = bounds; val rad = ctx.dp(6f); val sw = ctx.dp(1f)
+        r.set(b.left + sw / 2, b.top + sw / 2, b.right - sw / 2, b.bottom - sw / 2)
+        p.style = Paint.Style.FILL
+        p.shader = LinearGradient(0f, r.top, 0f, r.bottom, lighten(fill, 0.035f), fill, Shader.TileMode.CLAMP)
+        c.drawRoundRect(r, rad, rad, p); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = sw; p.color = border
+        c.drawRoundRect(r, rad, rad, p)
+        if (!screws) return
+        val i = ctx.dp(8f); val sr = ctx.dp(2.3f)
+        for ((x, y) in listOf(r.left + i to r.top + i, r.right - i to r.top + i, r.left + i to r.bottom - i, r.right - i to r.bottom - i)) {
+            p.style = Paint.Style.FILL; p.color = Pal.screw; c.drawCircle(x, y, sr, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = ctx.dp(0.8f); p.color = Pal.bg
+            c.drawLine(x - sr * 0.7f, y + sr * 0.7f, x + sr * 0.7f, y - sr * 0.7f, p)
+        }
+    }
+    private fun lighten(c: Int, f: Float): Int {
+        fun ch(s: Int) = ((c shr s and 0xFF) + (255 - (c shr s and 0xFF)) * f).roundToInt().coerceIn(0, 255) shl s
+        return (c and 0xFF000000.toInt()) or ch(16) or ch(8) or ch(0)
+    }
+    override fun setAlpha(a: Int) {}
+    override fun setColorFilter(cf: ColorFilter?) {}
+    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+fun Context.module(v: View, pad: Int = 18, border: Int = Pal.line) = v.apply {
+    background = ModuleBg(this@module, border)
+    setPadding(dpi(pad), dpi(pad), dpi(pad), dpi(pad))
+}
+
+enum class Key { AMBER, RED, GHOST }
+
+/** a hardware-style key */
+fun Context.key(t: String, kind: Key = Key.GHOST, click: () -> Unit) =
+    label(t.uppercase(), 12.5f, when (kind) { Key.GHOST -> Pal.ink; else -> Pal.onAmber }, Fonts.bold).apply {
+        letterSpacing = 0.14f; gravity = Gravity.CENTER
+        setPadding(dpi(16), dpi(13), dpi(16), dpi(13))
+        val body = when (kind) {
+            Key.AMBER -> shape(Pal.amber, dp(6f)); Key.RED -> shape(Pal.red, dp(6f))
+            Key.GHOST -> shape(0, dp(6f), dpi(1), Pal.line)
+        }
+        background = ripple(body, dp(6f))
+        setOnClickListener { click() }
+    }
+
+/** a small indicator lamp */
+class Led(ctx: Context, var color: Int = Pal.amber) : View(ctx) {
+    var lit = false
+        set(v) { field = v; invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(context.dpi(14), context.dpi(14))
+    override fun onDraw(c: Canvas) {
+        val cx = width / 2f; val cy = height / 2f; val r = context.dp(3.5f)
+        if (lit) {
+            p.shader = RadialGradient(cx, cy, r * 2f, intArrayOf(alpha(color, 0.55f), alpha(color, 0f)), null, Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r * 2f, p); p.shader = null
+        }
+        p.color = if (lit) color else alpha(color, 0.18f)
+        c.drawCircle(cx, cy, r, p)
+    }
+}
+
+/** breaker-style toggle with a lamp: off = dark, on = amber block slid right */
+class Breaker(ctx: Context) : View(ctx) {
+    var on = false
+        private set
+    private var pos = 0f
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF()
+    fun set(v: Boolean, animate: Boolean) {
+        on = v
+        if (!animate) { pos = if (v) 1f else 0f; invalidate(); return }
+        ValueAnimator.ofFloat(pos, if (v) 1f else 0f).apply {
+            duration = 160; interpolator = DecelerateInterpolator()
+            addUpdateListener { pos = it.animatedValue as Float; invalidate() }; start()
+        }
+    }
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(context.dpi(54), context.dpi(30))
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat(); val rad = context.dp(5f)
+        r.set(0f, 0f, w, h)
+        p.style = Paint.Style.FILL; p.color = Pal.face; c.drawRoundRect(r, rad, rad, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = context.dp(1f); p.color = if (on) alpha(Pal.amber, 0.7f) else Pal.line
+        c.drawRoundRect(r, rad, rad, p)
+        val k = context.dp(3f); val kw = w * 0.5f - k
+        val x = k + (w - 2 * k - kw) * pos
+        r.set(x, k, x + kw, h - k)
+        p.style = Paint.Style.FILL
+        p.color = blend(Pal.screw, Pal.amber, pos)
+        c.drawRoundRect(r, rad * 0.6f, rad * 0.6f, p)
+        // grip lines on the block
+        p.color = alpha(Pal.bg, 0.5f); p.strokeWidth = context.dp(1f)
+        for (i in -1..1) { val gx = r.centerX() + i * context.dp(3.5f); c.drawLine(gx, r.top + k, gx, r.bottom - k, p) }
+    }
+    private fun blend(a: Int, b: Int, t: Float): Int {
+        fun ch(s: Int) = ((a shr s and 0xFF) * (1 - t) + (b shr s and 0xFF) * t).roundToInt() shl s
+        return ch(24) or ch(16) or ch(8) or ch(0)
+    }
+}
+
+/** graphite background: faint blueprint grid, a warm glow behind the meter,
+ *  and a distant storm behind the panels while a power cut is running */
+class PanelBg(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    var storm = false
+        set(v) { if (field != v) { field = v; next = android.os.SystemClock.uptimeMillis() + 1200; invalidate() } }
+    private var bolts: List<Pair<Path, Float>> = emptyList()
+    private var born = 0L; private var next = 0L; private var again = 0L
+    override fun onDraw(c: Canvas) {
+        base(c)
+        if (!storm) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val w = width.toFloat(); val h = height.toFloat()
+        if (now >= next) {
+            val x0 = w * (0.1f + Bolt.rnd.nextFloat() * 0.8f)
+            bolts = Bolt.strike(x0, -10f, x0 + (Bolt.rnd.nextFloat() - 0.5f) * w * 0.6f, h * (0.45f + Bolt.rnd.nextFloat() * 0.4f), w * 0.30f, 3)
+            born = now; next = now + 4000 + Bolt.rnd.nextInt(8000)
+            again = if (Bolt.rnd.nextFloat() < 0.45f) now + 130 else 0L
+        }
+        if (again in 1..now) { born = now; again = 0L }
+        val age = now - born
+        if (age < 520) {
+            p.color = alpha(Pal.ink, 0.045f * (1f - age / 520f)); c.drawRect(0f, 0f, w, h, p)   // sheet lightning
+            Bolt.draw(c, context, bolts, Pal.amber, 0.5f * (1f - age / 520f) * (if ((age / 50) % 2 == 0L) 1f else 0.5f), 1.3f)
+            postInvalidateOnAnimation()
+        } else postInvalidateDelayed((minOf(next, if (again > 0) again else next) - now).coerceAtLeast(16))
+    }
+    private fun base(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        p.shader = LinearGradient(0f, 0f, 0f, h, 0xFF121316.toInt(), Pal.bg, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p)
+        p.shader = RadialGradient(w / 2, h * 0.36f, w * 0.75f, intArrayOf(alpha(Pal.amber, 0.07f), alpha(Pal.amber, 0f)),
+            null, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p); p.shader = null
+        p.color = alpha(Pal.ink, 0.025f); p.strokeWidth = 1f
+        val g = context.dp(24f)
+        var x = 0f; while (x < w) { c.drawLine(x, 0f, x, h, p); x += g }
+        var y = 0f; while (y < h) { c.drawLine(0f, y, w, y, p); y += g }
+    }
+}
+
+fun Context.scrim() = View(this).apply {
+    background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(Pal.bg, alpha(Pal.bg, 0.92f), alpha(Pal.bg, 0f)))
+}
+
+@Suppress("DEPRECATION")
+fun Activity.panelWindow() {
+    window.statusBarColor = Color.TRANSPARENT
+    window.navigationBarColor = Pal.bg
+    window.setBackgroundDrawable(ColorDrawable(Pal.bg))
+    window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+}
+
+/** bottom sheet styled as a pull-out panel */
+fun Activity.openSheet(): Pair<Dialog, LinearLayout> {
+    val dlg = Dialog(this)
+    val r = dp(10f)
+    val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(dpi(22), dpi(10), dpi(22), dpi(26))
+        background = GradientDrawable().apply {
+            setColor(Pal.panel); setStroke(dpi(1), Pal.line)
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+    }
+    box.addView(View(this).apply { background = shape(Pal.screw, dp(2f)) },
+        lin(dpi(38), dpi(4)).apply { bottomMargin = dpi(18) })
+    dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+    dlg.setContentView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(box) })
+    dlg.window!!.apply {
+        setBackgroundDrawable(ColorDrawable(0))
+        setLayout(MATCH, WRAP); setGravity(Gravity.BOTTOM)
+        setWindowAnimations(android.R.style.Animation_InputMethod); setDimAmount(0.6f)
+    }
+    return dlg to box
+}
+
+fun Activity.ask(title: String, msg: String, yes: String, no: String?, danger: Boolean = false, onYes: () -> Unit) {
+    val (dlg, box) = openSheet()
+    box.addView(caps(title, if (danger) Pal.red else Pal.amber).apply { textSize = 12f; gravity = Gravity.CENTER })
+    box.addView(label(msg, 15f, Pal.ink).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.3f) },
+        lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+    box.addView(key(yes, if (danger) Key.RED else Key.AMBER) { dlg.dismiss(); onYes() }, lin(MATCH, WRAP).apply { topMargin = dpi(22) })
+    if (no != null) box.addView(key(no) { dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+    dlg.show()
+}
+
+fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List<Pair<String, String>>, repo: String) {
+    val (dlg, box) = openSheet()
+    box.addView(ImageView(this).apply { setImageResource(applicationInfo.icon) }, lin(dpi(64), dpi(64)))
+    box.addView(label(name.uppercase(), 24f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.12f },
+        lin(WRAP, WRAP).apply { topMargin = dpi(10) })
+    val ver = packageManager.getPackageInfo(packageName, 0).versionName
+    box.addView(caps("MODEL $ver", Pal.amber), lin(WRAP, WRAP).apply { topMargin = dpi(4) })
+    box.addView(label(tagline, 14f, Pal.muted).apply { gravity = Gravity.CENTER }, lin(WRAP, WRAP).apply { topMargin = dpi(8) })
+    box.addView(label(blurb, 14f, alpha(Pal.ink, 0.85f)).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.3f) },
+        lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+    box.addView(View(this), lin(1, dpi(14)))
+    val all = listOf("MADE BY" to "STAR (Primeline) · Uganda 🇺🇬", "PART OF" to "The OWO apps") + rows +
+        listOf("FONT" to "B612 by Airbus / the B612 Project (SIL Open Font Licence)", "SOURCE" to "github.com/$repo")
+    for ((k, v) in all) {
+        box.addView(View(this).apply { setBackgroundColor(Pal.line) }, lin(MATCH, dpi(1)))
+        val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(11), 0, dpi(11)) }
+        r.addView(caps(k), lin(dpi(92), WRAP))
+        r.addView(label(v, 13.5f, if (k == "SOURCE") Pal.amber else Pal.ink), lin(0, WRAP, 1f))
+        if (k == "SOURCE") r.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/$repo"))) }
+        box.addView(r, lin(MATCH, WRAP))
+    }
+    box.addView(key("Close", Key.AMBER) { dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
+    dlg.show()
+}

@@ -42,8 +42,16 @@ object Notes {
         btn(c, "STOP ALARM", ACT_STOP_ALARM))
     fun hot(c: Context, t: Float, plugged: Boolean) = post(c, HOT, "alarm", "🌡 Battery hot: %.1f°C".format(t),
         "Let it cool down${if (plugged) " · consider unplugging" else ""}")
-    fun ask(c: Context) = post(c, ASK, "info", "Charger unplugged", "Was it a power cut?",
+    private fun auto(alarm: Boolean) = if (alarm) "No answer in 5 min = it was you (the full alarm had rung)."
+        else "No answer in 5 min = counted as a power cut."
+    fun ask(c: Context, at: Long, alarm: Boolean) = post(c, ASK, "info", "Charger unplugged at ${Volt.clock(at).substringAfter(' ')}",
+        "Was it a power cut? ${auto(alarm)}",
         btn(c, "YES, POWER CUT", ACT_YES_CUT), btn(c, "NO, I UNPLUGGED", ACT_NO_CUT))
+    /** power came back before the question was answered */
+    fun askAfter(c: Context, start: Long, end: Long, alarm: Boolean) = post(c, ASK, "info",
+        "Charger was off for ${Volt.dur(end - start)}",
+        "${Volt.clock(start)} → ${Volt.clock(end).substringAfter(' ')}. Was that a power cut? ${auto(alarm)}",
+        btn(c, "YES, LOG IT", ACT_YES_CUT), btn(c, "NO", ACT_NO_CUT))
     fun cut(c: Context, start: Long) = post(c, CUT, "info", "⚡ Power OFF since ${Volt.clock(start).substringAfter(' ')}",
         "Timer running · ends when the charger gets power again", btn(c, "POWER IS BACK", ACT_END_CUT))
     /** asked every time the charger goes in: arm anti-theft straight from the notification */

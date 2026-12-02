@@ -1,16 +1,15 @@
+@file:Suppress("DEPRECATION")
+
 package com.owo.volt
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
+import android.graphics.*
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -19,206 +18,437 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
-/** Big neon battery gauge. Charging = energy flowing round the ring. */
-class BatteryRing(c: Context) : View(c) {
-    private val d = resources.displayMetrics.density
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
-    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f }
-    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Hud.MONO_BOLD; textAlign = Paint.Align.CENTER }
-    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Hud.MONO; textAlign = Paint.Align.CENTER; letterSpacing = 0.15f }
+/** Analogue battery meter: engraved 0–100 scale, amber needle on a spring, red low zone and alarm mark. */
+class Meter(c: Context) : View(c) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val box = RectF()
-    private var shown = 0f
-    var level = 0; var charging = false; var target = 100; var hot = false
-    var label = ""
+    private var pos = 0f; private var vel = 0f; private var last = 0L
+    var level = 0; var charging = false; var target = 100; var hot = false; var full = false
+    var status = ""
 
-    override fun onMeasure(w: Int, h: Int) { val s = MeasureSpec.getSize(w); setMeasuredDimension(s, (s * 0.78f).toInt()) }
+    private fun ang(v: Float) = Math.toRadians(150.0 + 240.0 * v / 100.0)
 
-    override fun onDraw(cv: Canvas) {
-        val t = SystemClock.uptimeMillis() / 1000f
-        shown += (level - shown) * 0.08f
-        val cx = width / 2f; val cy = height * 0.52f; val r = minOf(width, height) * 0.40f
-        val sw = 14 * d; box.set(cx - r, cy - r, cx + r, cy + r)
-        val main = if (hot) Hud.MAGENTA else Hud.CYAN
-        track.strokeWidth = sw; track.color = Hud.a(main, 0x22)
-        cv.drawArc(box, 135f, 270f, false, track)
-        // 20 ticks round the outside
-        for (i in 0..20) { val a = Math.toRadians(135.0 + i * 13.5); val r1 = r + sw * 0.9f; val r2 = r1 + if (i % 5 == 0) 10 * d else 5 * d
-            tick.color = Hud.a(main, if (i * 5 <= shown) 0xCC else 0x33)
-            cv.drawLine(cx + (r1 * Math.cos(a)).toFloat(), cy + (r1 * Math.sin(a)).toFloat(), cx + (r2 * Math.cos(a)).toFloat(), cy + (r2 * Math.sin(a)).toFloat(), tick) }
-        arc.strokeWidth = sw; arc.color = main
-        arc.setShadowLayer(18f, 0f, 0f, main)
-        cv.drawArc(box, 135f, 270f * shown / 100f, false, arc)
-        arc.clearShadowLayer()
-        // target marker (unplug alarm level)
-        if (target < 100) { val a = Math.toRadians(135.0 + 270.0 * target / 100); tick.color = Hud.MAGENTA; tick.strokeWidth = 4 * d
-            cv.drawLine(cx + ((r - sw) * Math.cos(a)).toFloat(), cy + ((r - sw) * Math.sin(a)).toFloat(), cx + ((r + sw) * Math.cos(a)).toFloat(), cy + ((r + sw) * Math.sin(a)).toFloat(), tick)
-            tick.strokeWidth = 2f }
-        // charging: a bright pulse running along the filled arc
-        if (charging && shown > 2) { val p = (t * 0.6f) % 1f; val ang = 135f + 270f * shown / 100f * p
-            arc.color = 0xFFFFFFFF.toInt(); arc.alpha = (200 * sin(p * Math.PI).toFloat()).toInt().coerceAtLeast(0)
-            cv.drawArc(box, ang, 6f, false, arc); arc.alpha = 255 }
-        big.color = Hud.TEXT; big.textSize = r * 0.62f; big.setShadowLayer(16f, 0f, 0f, main)
-        cv.drawText("${shown.toInt().coerceIn(0, 100)}", cx, cy + r * 0.18f, big)
-        small.color = main; small.textSize = r * 0.13f
-        cv.drawText("% $label", cx, cy + r * 0.45f, small)
-        if (charging) { small.color = Hud.MAGENTA; small.alpha = (150 + 100 * sin(t * 4)).toInt().coerceIn(0, 255)
-            cv.drawText("⚡ CHARGING", cx, cy - r * 0.42f, small); small.alpha = 255 }
-        postInvalidateOnAnimation()
+    override fun onMeasure(w: Int, h: Int) {
+        val s = MeasureSpec.getSize(w); val r = s * 0.40f
+        setMeasuredDimension(s, (r + context.dp(22f) + r * 1.16f + context.dp(10f)).toInt())
+    }
+
+    private var sparks: List<Pair<Path, Float>> = emptyList()
+    private var sparkAt = 0L; private var nextSpark = 0L; private var kickAt = 0L
+
+    /** plug-in: the needle drops and springs back up, the dial face flashes */
+    fun kick() { pos = (pos - 22f).coerceAtLeast(0f); vel = 0f; kickAt = SystemClock.uptimeMillis(); postInvalidateOnAnimation() }
+
+    override fun onDraw(c: Canvas) {
+        // needle physics: a damped spring, so it swings in like a real meter
+        val now = SystemClock.uptimeMillis(); val dt = if (last == 0L) 16f else (now - last).coerceIn(1, 50).toFloat(); last = now
+        val k = dt / 16f
+        vel += (level - pos) * 0.010f * k; vel *= Math.pow(0.88, k.toDouble()).toFloat(); pos += vel * k
+
+        val w = width.toFloat(); val r = w * 0.40f; val cx = w / 2f; val cy = r + context.dp(22f)
+        val d = context.dp(1f)
+        // dial face
+        p.style = Paint.Style.FILL
+        p.shader = RadialGradient(cx, cy, r * 1.18f, intArrayOf(0xFF1A1D21.toInt(), Pal.face), null, Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, r * 1.16f, p); p.shader = null
+        val ka = now - kickAt
+        if (kickAt > 0 && ka < 450) { p.color = alpha(Pal.amber, 0.14f * (1f - ka / 450f)); c.drawCircle(cx, cy, r * 1.16f, p) }
+        p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Pal.line
+        c.drawCircle(cx, cy, r * 1.16f, p)
+        // red low zone (0–20) and green full zone (95–100)
+        box.set(cx - r * 1.04f, cy - r * 1.04f, cx + r * 1.04f, cy + r * 1.04f)
+        p.strokeWidth = d * 3f; p.strokeCap = Paint.Cap.BUTT
+        p.color = alpha(Pal.red, 0.75f); c.drawArc(box, 150f, 240f * 0.20f, false, p)
+        p.color = alpha(Pal.green, 0.75f); c.drawArc(box, 150f + 240f * 0.95f, 240f * 0.05f, false, p)
+        // ticks: minor every 2, mid every 10, numbers every 20
+        txt.typeface = Fonts.mono; txt.textSize = r * 0.085f; txt.color = Pal.muted
+        for (i in 0..50) {
+            val v = i * 2f; val a = ang(v); val major = i % 5 == 0
+            val r1 = r * 0.97f; val r2 = r1 - if (major) r * 0.10f else r * 0.05f
+            p.strokeWidth = if (major) d * 1.6f else d
+            p.color = if (v <= pos) alpha(Pal.ink, if (major) 0.9f else 0.55f) else alpha(Pal.ink, if (major) 0.35f else 0.18f)
+            c.drawLine(cx + (r1 * cos(a)).toFloat(), cy + (r1 * sin(a)).toFloat(), cx + (r2 * cos(a)).toFloat(), cy + (r2 * sin(a)).toFloat(), p)
+            if (i % 10 == 0) {
+                val rt = r * 0.74f
+                c.drawText("${v.toInt()}", cx + (rt * cos(a)).toFloat(), cy + (rt * sin(a)).toFloat() - (txt.ascent() + txt.descent()) / 2, txt)
+            }
+        }
+        // unplug alarm mark: red triangle pointing in
+        if (target <= 100) {
+            val a = ang(target.toFloat()); val ro = r * 1.13f; val ri = r * 1.05f; val sp = 0.035
+            val path = Path().apply {
+                moveTo(cx + (ri * cos(a)).toFloat(), cy + (ri * sin(a)).toFloat())
+                lineTo(cx + (ro * cos(a - sp)).toFloat(), cy + (ro * sin(a - sp)).toFloat())
+                lineTo(cx + (ro * cos(a + sp)).toFloat(), cy + (ro * sin(a + sp)).toFloat()); close()
+            }
+            p.style = Paint.Style.FILL; p.color = Pal.red; c.drawPath(path, p)
+        }
+        // charging: a current pulse running along the scale up to the needle
+        if (charging && pos > 2) {
+            val t = (now % 1600) / 1600f; val a = ang(pos * t); val rr = r * 1.04f
+            val x = cx + (rr * cos(a)).toFloat(); val y = cy + (rr * sin(a)).toFloat()
+            p.style = Paint.Style.FILL
+            p.shader = RadialGradient(x, y, r * 0.07f, intArrayOf(alpha(Pal.amber, 0.9f * sin(t * Math.PI).toFloat()), alpha(Pal.amber, 0f)),
+                null, Shader.TileMode.CLAMP)
+            c.drawCircle(x, y, r * 0.07f, p); p.shader = null
+        }
+        // engraved dial text
+        txt.typeface = Fonts.bold; txt.textSize = r * 0.075f; txt.color = alpha(Pal.muted, 0.8f); txt.letterSpacing = 0.25f
+        c.drawText("BATTERY  %", cx, cy - r * 0.34f, txt)
+        txt.letterSpacing = 0f
+        // needle with glowing tip
+        val col = when { hot -> Pal.red; full -> Pal.green; else -> Pal.amber }
+        val a = ang(pos.coerceIn(-2f, 102f))
+        val tipR = r * 0.90f; val tx = cx + (tipR * cos(a)).toFloat(); val ty = cy + (tipR * sin(a)).toFloat()
+        p.style = Paint.Style.FILL
+        p.shader = RadialGradient(tx, ty, r * 0.16f, intArrayOf(alpha(col, 0.35f), alpha(col, 0f)), null, Shader.TileMode.CLAMP)
+        c.drawCircle(tx, ty, r * 0.16f, p); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.color = col; p.strokeWidth = d * 2.4f
+        p.setShadowLayer(d * 6, 0f, 0f, alpha(col, 0.8f))
+        val tail = r * 0.14f
+        c.drawLine(cx - (tail * cos(a)).toFloat(), cy - (tail * sin(a)).toFloat(), tx, ty, p)
+        p.clearShadowLayer()
+        // charging: tiny sparks crackle at the needle tip now and then
+        if (charging) {
+            if (now >= nextSpark) {
+                sparks = List(2 + Bolt.rnd.nextInt(2)) {
+                    val sa = a + (Bolt.rnd.nextFloat() - 0.5f) * 2.2f; val len = r * (0.08f + Bolt.rnd.nextFloat() * 0.08f)
+                    Bolt.jag(tx, ty, tx + (len * cos(sa)).toFloat(), ty + (len * sin(sa)).toFloat(), len * 0.5f, 3).first to 0.6f
+                }
+                sparkAt = now; nextSpark = now + 2200 + Bolt.rnd.nextInt(3300)
+            }
+            val sa = now - sparkAt
+            if (sa < 220) Bolt.draw(c, context, sparks, Pal.amber, (1f - sa / 220f) * (if ((sa / 40) % 2 == 0L) 1f else 0.5f), 0.7f)
+        }
+        // hub
+        p.style = Paint.Style.FILL; p.color = Pal.panel; c.drawCircle(cx, cy, r * 0.075f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = d * 1.5f; p.color = col; c.drawCircle(cx, cy, r * 0.075f, p)
+        // digital readout in the open bottom of the dial
+        txt.typeface = Fonts.monoBold; txt.textSize = r * 0.40f; txt.color = Pal.ink
+        val n = "${level.coerceIn(0, 100)}"
+        c.drawText(n, cx, cy + r * 0.62f, txt)
+        txt.typeface = Fonts.mono; txt.textSize = r * 0.13f; txt.color = Pal.muted; txt.textAlign = Paint.Align.LEFT
+        c.drawText("%", cx + txt.measureText("0") * 0.2f + (Paint(txt).apply { typeface = Fonts.monoBold; textSize = r * 0.40f }).measureText(n) / 2, cy + r * 0.62f, txt)
+        txt.textAlign = Paint.Align.CENTER
+        txt.typeface = Fonts.bold; txt.textSize = r * 0.075f; txt.letterSpacing = 0.25f; txt.color = col
+        c.drawText(status, cx, cy + r * 0.84f, txt)
+        txt.letterSpacing = 0f
+        if (charging || abs(level - pos) > 0.05f || abs(vel) > 0.01f || now - kickAt < 450) postInvalidateOnAnimation() else last = 0L
     }
 }
 
 class MainActivity : Activity() {
-    private lateinit var ring: BatteryRing
-    private lateinit var stats: TextView
+    private lateinit var meter: Meter
+    private lateinit var arcs: ArcLayer
+    private lateinit var bg: PanelBg
+    private lateinit var lamp: Led
+    private lateinit var title: TextView
+    private var lastPlugged: Boolean? = null
+    private lateinit var tiles: List<Pair<TextView, TextView>>
     private lateinit var cutNow: TextView
     private lateinit var cutWeek: TextView
-    private lateinit var cutList: TextView
+    private lateinit var cutList: LinearLayout
+    private lateinit var question: LinearLayout
+    private lateinit var qText: TextView
     private lateinit var tgt: TextView
-    private lateinit var btnVoice: Button
-    private lateinit var btnLow: Button
-    private lateinit var btnTheft: Button
-    private lateinit var banner: TextView
-    private val buttons = mutableListOf<View>()
+    private lateinit var swVoice: Breaker
+    private lateinit var swLow: Breaker
+    private lateinit var theftCard: LinearLayout
+    private lateinit var theftLed: Led
+    private lateinit var theftSub: TextView
+    private lateinit var theftBtn: TextView
+    private lateinit var banner: LinearLayout
+    private lateinit var bannerText: TextView
     private val tickH = Handler(Looper.getMainLooper())
-    private val tick = object : Runnable { override fun run() { refreshCuts(); tickH.postDelayed(this, 30_000) } }
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun lp(hgt: Int = -2, top: Int = 10) = LinearLayout.LayoutParams(-1, hgt).apply { topMargin = dp(top) }
+    private val tick = object : Runnable { override fun run() { refreshCuts(); tickH.postDelayed(this, 15_000) } }
 
     private val batt = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) = show(Volt.read(c, i))
+        override fun onReceive(c: Context, i: Intent) { show(Volt.read(c, i)); tickH.postDelayed({ refreshCuts() }, 1500) }
     }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        Hud.load(this)
-        window.statusBarColor = Hud.BG; window.navigationBarColor = Hud.BG
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Hud.BG))
-        val frame = FrameLayout(this); frame.addView(LiveBg(this))
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(28), dp(22), dp(16)) }
-        val bolt = LightningTitle(this, "◢ OWO//VOLT")   // ⚡ bolts crackle across the title
-        root.addView(bolt, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = -dp(10); topMargin = -dp(10); bottomMargin = -dp(10) })
-        val title = bolt
-        val sub = Hud.text(this, "BATTERY · POWER-CUT MONITOR", 11f, Hud.DIM).apply { letterSpacing = 0.15f }
-        root.addView(sub)
-        val rule = View(this).apply { setBackgroundColor(Hud.a(Hud.CYAN, 0x88)); pivotX = 0f }
-        root.addView(rule, lp(dp(1), 12))
-
+        Fonts.load(this)
+        panelWindow()
+        val frame = FrameLayout(this)
+        bg = PanelBg(this)
+        frame.addView(bg, FrameLayout.LayoutParams(MATCH, MATCH))
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        banner = Hud.text(this, "⚠ BATTERY SAVER CAN STOP OWO VOLT\n› tap: allow it to run in the background", 12f, Hud.MAGENTA).apply {
-            visibility = View.GONE; setPadding(dp(12), dp(10), dp(12), dp(10)); background = Hud.neon(context, Hud.MAGENTA)
-            setOnClickListener { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) } }
-        col.addView(banner, lp(top = 10))
-        ring = BatteryRing(this); col.addView(ring, lp(top = 4))
-        stats = Hud.text(this, "", 13f).apply { background = Hud.panel(context); setPadding(dp(14), dp(10), dp(14), dp(10)); setLineSpacing(0f, 1.25f) }
-        col.addView(stats, lp(top = 4))
+        frame.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; addView(col) },
+            FrameLayout.LayoutParams(MATCH, MATCH))
+        val scrim = scrim()
+        frame.addView(scrim, FrameLayout.LayoutParams(MATCH, 0))
+        frame.setOnApplyWindowInsetsListener { _, ins ->
+            col.setPadding(dpi(18), dpi(22) + ins.systemWindowInsetTop, dpi(18), dpi(36))
+            scrim.layoutParams = scrim.layoutParams.apply { height = ins.systemWindowInsetTop + dpi(16) }
+            ins
+        }
 
-        // unplug alarm level
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
-        val minus = Hud.button(this, "−").apply { setOnClickListener { stepTarget(-5) } }
-        tgt = Hud.text(this, "", 14f, Hud.CYAN, bold = true).apply { gravity = Gravity.CENTER }
-        val plus = Hud.button(this, "+").apply { setOnClickListener { stepTarget(+5) } }
-        row.addView(minus, LinearLayout.LayoutParams(dp(56), dp(48)))
-        row.addView(tgt, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(plus, LinearLayout.LayoutParams(dp(56), dp(48)))
-        col.addView(row, lp(top = 12))
+        // header: maker plate
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        lamp = Led(this).apply { lit = true }
+        top.addView(lamp)
+        title = label("OWO VOLT", 22f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.16f }
+        top.addView(title, lin(WRAP, WRAP).apply { leftMargin = dpi(8) })
+        top.addView(View(this), lin(0, 1, 1f))
+        top.addView(label("i", 15f, Pal.muted, Fonts.bold).apply {
+            gravity = Gravity.CENTER; contentDescription = "About"
+            background = ripple(shape(0, dp(6f), dpi(1), Pal.line), dp(6f))
+            setOnClickListener { about() }
+        }, lin(dpi(34), dpi(34)))
+        col.addView(top, lin(MATCH, WRAP))
+        col.addView(caps("Battery & mains monitor  ·  " +
+            LocalDate.now().format(DateTimeFormatter.ofPattern("EEE d MMM"))), lin(MATCH, WRAP).apply { topMargin = dpi(4) })
 
-        val toggles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
-        btnVoice = Hud.button(this, "").apply { textSize = 13f; setOnClickListener { Volt.setVoice(context, !Volt.voice(context)); refreshToggles() } }
-        btnLow = Hud.button(this, "").apply { textSize = 13f; setOnClickListener { Volt.setLowWarn(context, !Volt.lowWarn(context)); refreshToggles() } }
-        toggles.addView(btnVoice, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) })
-        toggles.addView(btnLow, LinearLayout.LayoutParams(0, dp(46), 1f))
-        col.addView(toggles, lp(top = 8))
+        banner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        module(banner, 14, Pal.red)
+        banner.addView(caps("Action needed", Pal.red))
+        bannerText = label("", 13.5f).apply { setLineSpacing(0f, 1.25f) }
+        banner.addView(bannerText, lin(MATCH, WRAP).apply { topMargin = dpi(4) })
+        col.addView(banner, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
 
-        btnTheft = Hud.button(this, "", Hud.Style.ACCENT).apply { textSize = 14f; setOnClickListener { toggleTheft() } }
-        col.addView(btnTheft, lp(dp(50), 8))
+        // the meter, in its own module
+        val mm = FrameLayout(this)
+        module(mm, 8)
+        meter = Meter(this)
+        mm.addView(meter)
+        col.addView(mm, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
 
-        // power cuts
-        col.addView(Hud.text(this, "POWER CUTS", 12f, Hud.DIM).apply { letterSpacing = 0.2f }, lp(top = 18))
-        cutNow = Hud.text(this, "", 15f, Hud.MAGENTA, bold = true).apply { visibility = View.GONE
-            setPadding(dp(12), dp(10), dp(12), dp(10)); background = Hud.neon(context, Hud.MAGENTA) }
-        col.addView(cutNow, lp(top = 6))
-        cutWeek = Hud.text(this, "", 14f, Hud.CYAN, bold = true)
-        col.addView(cutWeek, lp(top = 6))
-        cutList = Hud.text(this, "", 12f).apply { background = Hud.panel(context); setPadding(dp(14), dp(10), dp(14), dp(10)); setLineSpacing(0f, 1.3f) }
-        col.addView(cutList, lp(top = 6))
-        col.addView(Hud.text(this, "ⓘ cuts are detected while the phone is charging: the charger loses power and nobody is holding the phone.", 10f, Hud.DIM), lp(top = 6))
-        root.addView(ScrollView(this).apply { addView(col) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        // power-cut question (shows when an unplug is waiting for an answer)
+        question = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        module(question, 16, Pal.amber)
+        val qh = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        qh.addView(Led(this).apply { lit = true })
+        qh.addView(caps("Was that a power cut?", Pal.amber), lin(WRAP, WRAP).apply { leftMargin = dpi(6) })
+        question.addView(qh)
+        qText = label("", 14.5f).apply { setLineSpacing(0f, 1.25f) }
+        question.addView(qText, lin(MATCH, WRAP).apply { topMargin = dpi(6) })
+        val qb = LinearLayout(this)
+        qb.addView(key("Yes, power cut", Key.AMBER) { answer(Notes.ACT_YES_CUT) }, lin(0, WRAP, 1f).apply { rightMargin = dpi(6) })
+        qb.addView(key("No, it was me") { answer(Notes.ACT_NO_CUT) }, lin(0, WRAP, 1f).apply { leftMargin = dpi(6) })
+        question.addView(qb, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+        col.addView(question, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
 
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
-        bottom.addView(Hud.button(this, "TEST VOICE").apply { textSize = 13f; setOnClickListener { testVoice() } },
-            LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) })
-        bottom.addView(Hud.button(this, "THEME", Hud.Style.ACCENT).apply { textSize = 13f; setOnClickListener { pickTheme() } },
-            LinearLayout.LayoutParams(0, dp(46), 1f))
-        root.addView(bottom, lp(top = 8))
-        frame.addView(root); setContentView(frame)
+        // 2 x 2 readouts
+        val tl = ArrayList<Pair<TextView, TextView>>()
+        for (pair in listOf(listOf("Temperature", "Voltage"), listOf("Health", "Current"))) {
+            val row = LinearLayout(this)
+            pair.forEachIndexed { i, name ->
+                val cc = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                module(cc, 16)
+                cc.addView(caps(name))
+                val v = label("—", 24f, Pal.ink, Fonts.bold)
+                val s = label("", 11.5f, Pal.muted)
+                cc.addView(v, lin(MATCH, WRAP).apply { topMargin = dpi(6) }); cc.addView(s)
+                tl += v to s
+                row.addView(cc, lin(0, WRAP, 1f).apply { if (i == 0) rightMargin = dpi(5) else leftMargin = dpi(5) })
+            }
+            col.addView(row, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        }
+        tiles = tl
 
-        for (v in listOf(minus, plus, btnVoice, btnLow, btnTheft) + (0 until bottom.childCount).map { bottom.getChildAt(it) }) { buttons += v; Fx.press(v) }
-        buttons.forEach { (it as? Button)?.let { bt -> val sp = (bt.textSize / resources.displayMetrics.scaledDensity).toInt()
-            bt.setAutoSizeTextTypeUniformWithConfiguration(8, sp.coerceAtLeast(9), 1, android.util.TypedValue.COMPLEX_UNIT_SP) } }
-        Fx.enter(title, sub, ring, stats, row, toggles, bottom)
-        rule.scaleX = 0f; rule.animate().scaleX(1f).setStartDelay(150).setDuration(700).start()
+        // controls
+        col.addView(caps("Controls"), lin(MATCH, WRAP).apply { topMargin = dpi(24); bottomMargin = dpi(8) })
+        val set = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        module(set)
+        val stepRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val sl = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sl.addView(caps("Unplug alarm", Pal.ink))
+        sl.addView(label("Set point on the dial (red mark)", 12.5f, Pal.muted), lin(WRAP, WRAP).apply { topMargin = dpi(3) })
+        stepRow.addView(sl, lin(0, WRAP, 1f))
+        fun stepKey(s: String, d: Int) = label(s, 18f, Pal.ink, Fonts.monoBold).apply {
+            gravity = Gravity.CENTER
+            background = ripple(shape(Pal.face, dp(6f), dpi(1), Pal.line), dp(6f))
+            setOnClickListener { stepTarget(d); it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+        }
+        stepRow.addView(stepKey("−", -5), lin(dpi(40), dpi(40)))
+        tgt = label("", 18f, Pal.amber, Fonts.monoBold).apply { gravity = Gravity.CENTER }
+        stepRow.addView(tgt, lin(dpi(64), WRAP))
+        stepRow.addView(stepKey("+", 5), lin(dpi(40), dpi(40)))
+        set.addView(stepRow)
+        fun divider() = set.addView(View(this).apply { setBackgroundColor(Pal.line) },
+            lin(MATCH, dpi(1)).apply { topMargin = dpi(14); bottomMargin = dpi(14) })
+        fun breakerRow(title: String, sub: String, sw: Breaker, onTap: () -> Unit): LinearLayout {
+            val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setOnClickListener { onTap() } }
+            val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            l.addView(caps(title, Pal.ink)); l.addView(label(sub, 12.5f, Pal.muted), lin(WRAP, WRAP).apply { topMargin = dpi(3) })
+            r.addView(l, lin(0, WRAP, 1f).apply { rightMargin = dpi(12) }); r.addView(sw)
+            return r
+        }
+        divider()
+        swVoice = Breaker(this)
+        set.addView(breakerRow("Voice alerts", "Ava speaks every alarm", swVoice) {
+            Volt.setVoice(this, !Volt.voice(this)); swVoice.set(Volt.voice(this), true); haptic() })
+        divider()
+        swLow = Breaker(this)
+        set.addView(breakerRow("Low battery warnings", "At 20% and 10%, and when it runs hot", swLow) {
+            Volt.setLowWarn(this, !Volt.lowWarn(this)); swLow.set(Volt.lowWarn(this), true); haptic() })
+        divider()
+        val tv = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val tvl = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tvl.addView(caps("Voice test", Pal.ink))
+        tvl.addView(label("Says the current battery level", 12.5f, Pal.muted), lin(WRAP, WRAP).apply { topMargin = dpi(3) })
+        tv.addView(tvl, lin(0, WRAP, 1f))
+        tv.addView(key("Play") { testVoice() })
+        set.addView(tv)
+        col.addView(set, lin(MATCH, WRAP))
 
+        // anti-theft
+        col.addView(caps("Anti-theft"), lin(MATCH, WRAP).apply { topMargin = dpi(24); bottomMargin = dpi(8) })
+        theftCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        module(theftCard)
+        val th = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        theftLed = Led(this, Pal.red)
+        th.addView(theftLed)
+        th.addView(caps("Charger guard", Pal.ink).apply { textSize = 12f }, lin(0, WRAP, 1f).apply { leftMargin = dpi(6) })
+        theftCard.addView(th)
+        theftSub = label("", 13.5f, alpha(Pal.ink, 0.8f)).apply { setLineSpacing(0f, 1.25f) }
+        theftCard.addView(theftSub, lin(MATCH, WRAP).apply { topMargin = dpi(8) })
+        theftBtn = label("", 12.5f, Pal.onAmber, Fonts.bold).apply {
+            letterSpacing = 0.14f; gravity = Gravity.CENTER; setPadding(0, dpi(13), 0, dpi(13)); setOnClickListener { toggleTheft() }
+        }
+        theftCard.addView(theftBtn, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+        col.addView(theftCard, lin(MATCH, WRAP))
+
+        // outage log
+        col.addView(caps("Outage log"), lin(MATCH, WRAP).apply { topMargin = dpi(24); bottomMargin = dpi(8) })
+        cutNow = label("", 14f, Pal.onAmber, Fonts.monoBold).apply {
+            visibility = View.GONE; setPadding(dpi(16), dpi(12), dpi(16), dpi(12)); background = shape(Pal.amber, dp(6f))
+        }
+        col.addView(cutNow, lin(MATCH, WRAP).apply { bottomMargin = dpi(10) })
+        val cuts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        module(cuts)
+        cutWeek = label("", 14f, Pal.ink, Fonts.monoBold)
+        cuts.addView(cutWeek)
+        cutList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cuts.addView(cutList, lin(MATCH, WRAP).apply { topMargin = dpi(8) })
+        col.addView(cuts, lin(MATCH, WRAP))
+        col.addView(label("Every unplug asks: was that a power cut? No answer in 5 minutes counts as one (unless the full-battery alarm had rung). Tap an entry to remove it.",
+            12f, Pal.muted).apply { setLineSpacing(0f, 1.3f) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+
+        arcs = ArcLayer(this)
+        frame.addView(arcs, FrameLayout.LayoutParams(MATCH, MATCH))
+        setContentView(frame)
+        title.postDelayed({ titleCrackle() }, 700)
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         VoltService.start(this)
     }
 
+    /** opening the app: a short amber crackle across the title, with a quick second flash */
+    private fun titleCrackle() {
+        val o = arcs.topLeft(title); val w = title.paint.measureText(title.text.toString()) * 1.12f; val h = title.height.toFloat()
+        val down = Bolt.rnd.nextBoolean()
+        val y0 = o.y + h * (if (down) 0.25f else 0.75f); val y1 = o.y + h * (if (down) 0.75f else 0.25f)
+        arcs.strike(o.x - dp(4f), y0, o.x + w, y1, forks = 1, life = 360, width = 0.8f)
+        arcs.strike(o.x - dp(4f), y1, o.x + w * 0.8f, y0, forks = 0, life = 260, width = 0.6f, delay = 140)
+    }
+
+    /** charger plugged in while the app is open: a bolt from the lamp into the dial */
+    private fun plugStrike() {
+        val from = arcs.centre(lamp); val m = arcs.topLeft(meter)
+        val toX = m.x + meter.width / 2f; val toY = m.y + meter.width * 0.40f + dp(22f)      // the needle hub
+        arcs.strike(from.x, from.y, toX, toY, forks = 3, life = 460, width = 1.2f)
+        arcs.strike(from.x, from.y, toX, toY, forks = 1, life = 300, width = 0.8f, delay = 120)
+        arcs.flash()
+        meter.postDelayed({ meter.kick() }, 120)
+        if (android.os.Build.VERSION.SDK_INT >= 30) window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+    }
+
+    private fun haptic() = window.decorView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+
     override fun onResume() {
         super.onResume()
         show(Volt.read(this, registerReceiver(batt, IntentFilter(Intent.ACTION_BATTERY_CHANGED))))
-        refreshToggles(); tick.run()
+        refreshToggles(false); tick.run()
         val keepAlive = (Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
             .contains("$packageName/")
         val battOk = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         when {
-            !keepAlive -> { banner.text = "⚠ KEEP-ALIVE IS OFF - HiOS may freeze OWO VOLT\n› tap: Accessibility → OWO VOLT keep-alive → ON"
-                banner.setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }; banner.visibility = View.VISIBLE }
-            !battOk -> { banner.text = "⚠ BATTERY SAVER CAN STOP OWO VOLT\n› tap: allow it to run in the background"
+            !keepAlive -> {
+                bannerText.text = "Keep-alive is off, so the phone may freeze OWO Volt. Tap, then Accessibility → OWO VOLT keep-alive → On."
+                banner.setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                banner.visibility = View.VISIBLE
+            }
+            !battOk -> {
+                bannerText.text = "Battery saver can stop OWO Volt. Tap to let it run in the background."
                 banner.setOnClickListener { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
-                banner.visibility = View.VISIBLE }
+                banner.visibility = View.VISIBLE
+            }
             else -> banner.visibility = View.GONE
         }
     }
 
-    override fun onPause() { try { unregisterReceiver(batt) } catch (_: Exception) {}; tickH.removeCallbacks(tick); super.onPause() }
+    override fun onPause() { try { unregisterReceiver(batt) } catch (_: Exception) {}; tickH.removeCallbacksAndMessages(null); super.onPause() }
 
     private fun show(b: Volt.Batt?) {
         b ?: return
-        ring.level = b.level; ring.charging = b.plugged && !b.full; ring.hot = b.tempC >= Volt.HOT_C; ring.target = Volt.target(this)
-        ring.label = if (b.full) "FULL" else ""
-        val cur = b.mA?.let { m -> val a = kotlin.math.abs(m)
-            if (b.plugged) "IN  %d mA · %.1f W".format(a, a * b.volts / 1000) else "OUT %d mA · %.1f W".format(a, a * b.volts / 1000) } ?: "current: n/a on this phone"
-        stats.text = "🌡 %.1f°C%s   ⚡ %.2f V\n♥ HEALTH %s\n↯ %s".format(b.tempC, if (b.tempC >= Volt.HOT_C) " HOT!" else "", b.volts, b.health, cur)
-        stats.setTextColor(if (b.tempC >= Volt.HOT_C) Hud.MAGENTA else Hud.TEXT)
+        if (lastPlugged == false && b.plugged) meter.post { plugStrike() }
+        lastPlugged = b.plugged
+        val hot = b.tempC >= Volt.HOT_C
+        meter.level = b.level; meter.charging = b.plugged && !b.full; meter.hot = hot; meter.full = b.full || (b.plugged && b.level >= 100)
+        meter.target = Volt.target(this)
+        meter.status = when {
+            hot -> "TOO HOT"; meter.full -> "FULL · UNPLUG"
+            b.plugged -> "CHARGING" + (b.mA?.let { " · ${abs(it)} mA" } ?: "")
+            else -> "ON BATTERY" + (b.mA?.let { " · ${abs(it)} mA" } ?: "")
+        }
+        meter.invalidate()
+        val (temp, volt, health, cur) = tiles
+        temp.first.text = "%.1f°C".format(b.tempC)
+        temp.first.setTextColor(if (hot) Pal.red else Pal.ink)
+        temp.second.text = if (hot) "Too hot, unplug" else "Normal under ${Volt.HOT_C.toInt()}°C"
+        volt.first.text = "%.2f V".format(b.volts); volt.second.text = "Cell voltage"
+        health.first.text = b.health
+        health.first.setTextColor(if (b.health == "GOOD") Pal.green else Pal.red)
+        health.second.text = "Reported by the phone"
+        val m = b.mA
+        if (m == null) { cur.first.text = "—"; cur.second.text = "Not shown on this phone" }
+        else {
+            val a = abs(m)
+            cur.first.text = "$a mA"
+            cur.second.text = "%s · %.1f W".format(if (b.plugged) "In" else "Out", a * b.volts / 1000)
+        }
     }
 
     private val voice by lazy { Voice(this) }
     private fun testVoice() {
         val lvl = Volt.read(this, registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))?.level ?: 0
-        if (!voice.say(listOf("check_$lvl"))) android.widget.Toast.makeText(this, "voice clip missing", android.widget.Toast.LENGTH_SHORT).show()
+        if (!voice.say(listOf("check_$lvl"))) android.widget.Toast.makeText(this, "Voice clip missing", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** answer the power-cut question from the app (same path as the notification buttons) */
+    private fun answer(act: String) {
+        haptic()
+        val out = Brain.action(this, act)
+        Brain.perform(this, out, voice, { null }) {}
+        refreshCuts()
     }
 
     private fun toggleTheft() {
+        haptic()
         if (Theft.armed(this)) { VoltService.start(this, VoltService.ACT_DISARM) }
         else {
             val kg = getSystemService(android.app.KeyguardManager::class.java)
             val plugged = (registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 ?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
             when {
-                !kg.isDeviceSecure -> Hud.show(AlertDialog.Builder(this, R.style.Theme_OwoVolt_Dialog).setTitle("🔒 SCREEN LOCK NEEDED")
-                    .setMessage("Anti-theft is stopped by unlocking the phone. With swipe-to-unlock, a thief could stop it too.\n\nSet a PIN, pattern or password first.")
-                    .setPositiveButton("OPEN SETTINGS") { _, _ -> startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
-                    .setNegativeButton("LATER", null))
+                !kg.isDeviceSecure -> ask("Screen lock needed",
+                    "Unlocking the phone is what stops the alarm. With swipe-to-unlock, a thief could stop it too.\n\nSet a PIN, pattern or password first.",
+                    "Open settings", "Later") { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
                 !plugged -> android.widget.Toast.makeText(this, "Plug in the charger first, then arm.", android.widget.Toast.LENGTH_LONG).show()
                 else -> {
                     val need = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
@@ -228,51 +458,81 @@ class MainActivity : Activity() {
                 }
             }
         }
-        btnTheft.postDelayed({ refreshToggles() }, 400)
+        theftBtn.postDelayed({ refreshToggles(true) }, 400)
     }
 
-    private fun stepTarget(d: Int) { Volt.setTarget(this, Volt.target(this) + d); refreshToggles(); ring.target = Volt.target(this) }
+    private fun stepTarget(d: Int) {
+        Volt.setTarget(this, Volt.target(this) + d); refreshToggles(false)
+        meter.target = Volt.target(this); meter.invalidate()
+    }
 
-    private fun refreshToggles() {
-        val t = Volt.target(this)
-        tgt.text = "UNPLUG ALARM AT $t%"
-        btnVoice.text = if (Volt.voice(this)) "🔊 VOICE ON" else "🔇 VOICE OFF"
-        btnLow.text = if (Volt.lowWarn(this)) "LOW 20/10% ON" else "LOW 20/10% OFF"
-        btnVoice.alpha = if (Volt.voice(this)) 1f else 0.55f; btnLow.alpha = if (Volt.lowWarn(this)) 1f else 0.55f
+    private fun refreshToggles(animate: Boolean) {
+        tgt.text = "${Volt.target(this)}%"
+        swVoice.set(Volt.voice(this), animate); swLow.set(Volt.lowWarn(this), animate)
         val armed = Theft.armed(this)
-        btnTheft.text = if (armed) "🛡 ANTI-THEFT ARMED · TAP TO DISARM" else "🛡 ANTI-THEFT: OFF · TAP TO ARM"
-        btnTheft.background = if (armed) Hud.solid(this, Hud.MAGENTA) else Hud.neon(this, Hud.MAGENTA)
-        btnTheft.setTextColor(if (armed) Hud.BG else Hud.MAGENTA)
+        theftLed.lit = armed
+        theftSub.text = if (armed) "ARMED. If the charger is pulled while the phone is locked, a siren sounds and the front camera films whoever did it. Unlocking stops it."
+            else "Arm it while charging in a public place. Pulling the charger while the phone is locked sets off a siren and films the thief."
+        (theftCard.background as? ModuleBg)?.let { it.border = if (armed) Pal.red else Pal.line; theftCard.invalidate() }
+        theftBtn.text = if (armed) "DISARM" else "ARM THE GUARD"
+        theftBtn.setTextColor(if (armed) Pal.ink else Pal.onAmber)
+        theftBtn.background = ripple(if (armed) shape(0, dp(6f), dpi(1), Pal.line) else shape(Pal.red, dp(6f)), dp(6f))
     }
 
     private fun refreshCuts() {
         val now = System.currentTimeMillis()
+        val q = Brain.pendingQuestion(this)
+        if (q == null) question.visibility = View.GONE else {
+            val s = q.start; val e = q.end
+            val left = ((q.deadline - now) / 60000 + 1).coerceIn(1, 5)
+            val auto = if (q.afterAlarm) "No answer in $left min = it was you (the full-battery alarm had rung)."
+                else "No answer in $left min = counted as a power cut."
+            qText.text = (if (e == 0L) "Charger unplugged at ${Volt.clock(s).substringAfter(' ')}. "
+                else "Charger was off ${Volt.clock(s)} → ${Volt.clock(e).substringAfter(' ')} (${Volt.dur(e - s)}). ") + auto
+            question.visibility = View.VISIBLE
+        }
         val start = Volt.cutStart(this)
-        if (start > 0) { cutNow.text = "⚡ POWER OFF · ${Volt.dur(now - start)} so far"; Fx.show(cutNow) } else cutNow.visibility = View.GONE
+        bg.storm = start > 0
+        if (start > 0) { cutNow.text = "⚡ POWER OFF · ${Volt.dur(now - start).uppercase()} SO FAR"; cutNow.visibility = View.VISIBLE }
+        else cutNow.visibility = View.GONE
         val cuts = Volt.cuts(this)
         val week = cuts.filter { it.end >= Volt.weekStart() }
         val total = week.sumOf { it.end - maxOf(it.start, Volt.weekStart()) }
-        cutWeek.text = if (week.isEmpty()) "THIS WEEK: no cuts recorded ✓" else "THIS WEEK: ${week.size} cut${if (week.size == 1) "" else "s"} · ${Volt.dur(total)} without power"
-        cutList.text = if (cuts.isEmpty()) "No power cuts logged yet.\nLeave the phone charging and OWO VOLT does the rest."
-            else cuts.takeLast(6).reversed().joinToString("\n") { "${Volt.clock(it.start)} → ${Volt.clock(it.end).substringAfter(' ')}   ${Volt.dur(it.end - it.start)}${if (it.how == "manual") " ✎" else ""}" }
+        cutWeek.text = if (week.isEmpty()) "THIS WEEK  ·  NO CUTS" else
+            "THIS WEEK  ·  ${week.size} CUT${if (week.size == 1) "" else "S"}  ·  ${Volt.dur(total).uppercase()}"
+        cutList.removeAllViews()
+        if (cuts.isEmpty()) cutList.addView(label("Nothing logged yet.", 13.5f, Pal.muted))
+        val shown = cuts.takeLast(8).reversed()
+        val longest = (shown.maxOfOrNull { it.end - it.start } ?: 1L).coerceAtLeast(1L)
+        for (c in shown) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(0, dpi(9), 0, dpi(9))
+                background = ripple(null, dp(4f))
+                setOnClickListener { removeCut(c) }
+            }
+            val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            r.addView(label("${Volt.clock(c.start)} → ${Volt.clock(c.end).substringAfter(' ')}" +
+                if (c.how == "manual") "  ✎" else "", 13f, alpha(Pal.ink, 0.85f), Fonts.mono), lin(0, WRAP, 1f))
+            r.addView(label(Volt.dur(c.end - c.start), 13f, Pal.amber, Fonts.monoBold))
+            box.addView(r)
+            val bar = FrameLayout(this).apply { background = shape(alpha(Pal.amber, 0.10f), dp(2f)) }
+            bar.addView(View(this).apply { background = shape(alpha(Pal.amber, 0.7f), dp(2f)); pivotX = 0f
+                scaleX = ((c.end - c.start).toFloat() / longest).coerceIn(0.02f, 1f) }, FrameLayout.LayoutParams(MATCH, MATCH))
+            box.addView(bar, lin(MATCH, dpi(3)).apply { topMargin = dpi(6) })
+            cutList.addView(View(this).apply { setBackgroundColor(Pal.line) }, lin(MATCH, dpi(1)))
+            cutList.addView(box, lin(MATCH, WRAP))
+        }
     }
 
-    private fun pickTheme() {
-        val cur = Hud.theme.id
-        val items = Themes.all.map { t ->
-            android.text.SpannableStringBuilder().apply {
-                append("■", android.text.style.ForegroundColorSpan(t.main), 0)
-                append("■ ", android.text.style.ForegroundColorSpan(t.accent), 0)
-                append((if (t.id == cur) "▸ " else "") + t.name, android.text.style.ForegroundColorSpan(t.main), 0)
-                append("\n   " + t.tag, android.text.style.ForegroundColorSpan(t.dim), 0)
-            } as CharSequence
-        }.toMutableList()
-        val live = Themes.live(this)
-        items += android.text.SpannableString(if (live) "◐ Background: LIVE  (tap for STILL - saves battery)" else "◑ Background: STILL  (tap for LIVE)")
-        Hud.show(AlertDialog.Builder(this, R.style.Theme_OwoVolt_Dialog).setTitle("THEME PACK")
-            .setItems(items.toTypedArray()) { _, w ->
-                if (w < Themes.all.size) Themes.set(this, Themes.all[w].id) else Themes.setLive(this, !live)
-                recreate()
-            })
-    }
+    private fun removeCut(c: Volt.Cut) = ask("Remove this entry?",
+        "${Volt.clock(c.start)} → ${Volt.clock(c.end).substringAfter(' ')}  (${Volt.dur(c.end - c.start)})\n\nUse this for unplugs that were wrongly logged as power cuts.",
+        "Remove", "Keep", danger = true) { Volt.removeCut(this, c.start); refreshCuts() }
+
+    private fun about() = aboutSheet(
+        "OWO Volt", "Battery & mains monitor",
+        "Tells you when to unplug, times every power cut you confirm, and guards your phone while it charges in public. " +
+            "Everything stays on this phone.",
+        listOf("VOICE" to "Ava, a Microsoft neural voice (pre-recorded with edge-tts). Not affiliated with Microsoft.",
+            "YOUR DATA" to "Battery and outage logs never leave this phone"),
+        "StarScientist7/owo-volt")
 }

@@ -1,6 +1,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#00E5FF" android:strokeWidth="3" android:fillColor="#1500E5FF"
-        android:pathData="M44,34h20a4,4 0 0 1 4,4v34a4,4 0 0 1 -4,4h-20a4,4 0 0 1 -4,-4v-34a4,4 0 0 1 4,-4zM49,30h10v4h-10z"/>
-    <path android:fillColor="#FF2BD6" android:pathData="M56,40l-9,15h6l-3,13l10,-17h-6z"/>
+    <!-- meter scale (240 degrees), red low zone, amber needle, hub -->
+    <path android:pathData="M35.8,64.5A21,21 0 1,1 72.2,64.5"
+        android:strokeColor="#5A6068" android:strokeWidth="3" android:strokeLineCap="round" android:fillColor="#00000000"/>
+    <path android:pathData="M35.8,64.5A21,21 0 0,1 34.0,47.5"
+        android:strokeColor="#E5484D" android:strokeWidth="3" android:strokeLineCap="round" android:fillColor="#00000000"/>
+    <path android:pathData="M54,54L66,40" android:strokeColor="#F2A541" android:strokeWidth="3" android:strokeLineCap="round"/>
+    <path android:pathData="M54,50.5a3.5,3.5 0 1,1 0,7a3.5,3.5 0 1,1 0,-7z" android:fillColor="#F2A541"/>
+    <path android:pathData="M48,66h12" android:strokeColor="#E9E5DA" android:strokeWidth="2.5" android:strokeLineCap="round"/>
 </vector>

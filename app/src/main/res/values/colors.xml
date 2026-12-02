@@ -1,1 +1,5 @@
-<resources><color name="icon_bg">#05070D</color></resources>
+<resources>
+    <color name="icon_bg">#121417</color>
+    <color name="panel_bg">#0D0E10</color>
+    <color name="accent">#F2A541</color>
+</resources>

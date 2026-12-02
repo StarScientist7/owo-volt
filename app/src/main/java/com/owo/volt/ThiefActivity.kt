@@ -62,7 +62,7 @@ class ThiefActivity : ComponentActivity() {
         setShowWhenLocked(true); setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply { screenBrightness = 1f }
-        Hud.load(this)
+        Fonts.load(this)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
@@ -70,30 +70,30 @@ class ThiefActivity : ComponentActivity() {
         strobe = View(this); root.addView(strobe)
         banner = TextView(this).apply {
             text = "🚨 STOLEN PHONE 🚨\n\n📹 YOU ARE BEING RECORDED\n\nPUT IT BACK"
-            textSize = 30f; setTextColor(Color.WHITE); typeface = Hud.MONO_BOLD; gravity = Gravity.CENTER
+            textSize = 30f; setTextColor(Color.WHITE); typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             setShadowLayer(18f, 0f, 0f, Color.RED)
         }
         root.addView(banner, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         owner = Button(this).apply {
-            text = "🔓 OWNER: UNLOCK"; textSize = 15f; typeface = Hud.MONO_BOLD; setTextColor(Color.WHITE)
-            background = Hud.neon(context, Color.WHITE)
+            text = "🔓 OWNER: UNLOCK"; textSize = 15f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
+            background = shape(0x33FFFFFF, dp(18f), dpi(2), Color.WHITE)
             setOnClickListener { kg.requestDismissKeyguard(this@ThiefActivity, null) }
         }
         root.addView(owner, FrameLayout.LayoutParams(-1, (64 * resources.displayMetrics.density).toInt(), Gravity.BOTTOM).apply {
             val m = (24 * resources.displayMetrics.density).toInt(); setMargins(m, 0, m, m) })
 
-        // evidence viewer (after unlock)
+        // evidence viewer (after unlock), in the instrument-panel look
         evidence = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE
-            setBackgroundColor(Hud.BG); val p = (20 * resources.displayMetrics.density).toInt(); setPadding(p, p * 2, p, p) }
-        evidence.addView(Hud.text(this, "📹 EVIDENCE", 26f, Hud.MAGENTA, glow = true, bold = true))
-        val sub = Hud.text(this, "", 12f, Hud.DIM); evidence.addView(sub)
-        player = VideoView(this); evidence.addView(player, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 20 })
+            setBackgroundColor(Pal.bg); setPadding(dpi(22), dpi(48), dpi(22), dpi(22)) }
+        evidence.addView(caps("Anti-theft · recording", Pal.red))
+        evidence.addView(label("EVIDENCE", 30f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.14f })
+        val sub = label("", 13.5f, Pal.muted); evidence.addView(sub)
+        player = VideoView(this); evidence.addView(player, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dpi(18) })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
-        fun b(t: String, st: Hud.Style, f: () -> Unit) = Hud.button(this, t, st).apply { textSize = 13f; setOnClickListener { f() } }
-        row.addView(b("▶ REPLAY", Hud.Style.NEON) { player.seekTo(0); player.start() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = 12 })
-        row.addView(b("✓ KEEP", Hud.Style.SOLID) { finish() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = 12 })
-        row.addView(b("🗑 DELETE", Hud.Style.ACCENT) { savedUri?.let { contentResolver.delete(it, null, null) }; finish() }, LinearLayout.LayoutParams(0, -2, 1f))
-        evidence.addView(row, LinearLayout.LayoutParams(-1, (56 * resources.displayMetrics.density).toInt()).apply { topMargin = 16 })
+        row.addView(key("Replay") { player.seekTo(0); player.start() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dpi(8) })
+        row.addView(key("Keep", Key.AMBER) { finish() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dpi(8) })
+        row.addView(key("Delete", Key.RED) { savedUri?.let { contentResolver.delete(it, null, null) }; finish() }, LinearLayout.LayoutParams(0, -2, 1f))
+        evidence.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(16) })
         evidence.tag = sub
         root.addView(evidence)
         setContentView(root)
@@ -165,7 +165,7 @@ class ThiefActivity : ComponentActivity() {
         strobe.setBackgroundColor(Color.TRANSPARENT); banner.visibility = View.GONE; owner.visibility = View.GONE
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         evidence.visibility = View.VISIBLE
-        (evidence.tag as TextView).text = "saving the recording…"
+        (evidence.tag as TextView).text = "Saving the recording…"
         val r = recording
         if (r != null) { recording = null; r.stop() } else showEvidence()
     }
@@ -174,7 +174,7 @@ class ThiefActivity : ComponentActivity() {
         val sub = evidence.tag as TextView
         val u = savedUri
         if (u == null) { sub.text = "No video (camera permission missing or camera busy)."; return }
-        sub.text = "Saved in Movies/OWO VOLT · the thief's face, as they held your phone"
+        sub.text = "Saved in Movies/OWO VOLT: the face of whoever pulled your charger."
         player.setVideoURI(u); player.setOnPreparedListener { it.isLooping = false; player.start() }
     }
 
