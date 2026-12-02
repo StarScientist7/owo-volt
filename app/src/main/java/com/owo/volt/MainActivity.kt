@@ -372,6 +372,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Updater.resume(this)
+        Updater.check(this, "owo-volt", false) { it?.let { r -> offerUpdate(r) } }
         show(Volt.read(this, registerReceiver(batt, IntentFilter(Intent.ACTION_BATTERY_CHANGED))))
         refreshToggles(false); tick.run()
         val keepAlive = (Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
@@ -534,5 +536,27 @@ class MainActivity : Activity() {
             "Everything stays on this phone.",
         listOf("VOICE" to "Ava, a Microsoft neural voice (pre-recorded with edge-tts). Not affiliated with Microsoft.",
             "YOUR DATA" to "Battery and outage logs never leave this phone"),
-        "StarScientist7/owo-volt")
+        "StarScientist7/owo-volt", onUpdate = { checkUpdates() })
+
+    private fun offerUpdate(r: Updater.Release) {
+        val (dlg, box) = openSheet()
+        box.addView(caps("Update available", Pal.amber).apply { textSize = 12f })
+        box.addView(label("MODEL ${r.version}", 26f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.12f }, lin(WRAP, WRAP).apply { topMargin = dpi(8) })
+        box.addView(label("Installed: ${Updater.current(this)}", 13.5f, Pal.muted, Fonts.mono))
+        if (r.notes.isNotBlank()) box.addView(label(r.notes.replace("**", "").take(600), 13.5f, alpha(Pal.ink, 0.85f)).apply {
+            setLineSpacing(0f, 1.3f) }, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+        val info = label("%.1f MB".format(r.size / 1048576.0) + if (Updater.metered(this)) " · on mobile data" else " · on Wi-Fi", 13f, Pal.muted, Fonts.mono).apply { gravity = Gravity.CENTER }
+        box.addView(info, lin(MATCH, WRAP).apply { topMargin = dpi(16) })
+        box.addView(key("Update now", Key.AMBER) { Updater.start(this, r) { info.text = it } }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        box.addView(key("Later") { Updater.later(this, r); dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        dlg.show()
+    }
+
+    private fun checkUpdates() {
+        if (!Updater.online(this)) { android.widget.Toast.makeText(this, "No internet right now", android.widget.Toast.LENGTH_SHORT).show(); return }
+        Updater.check(this, "owo-volt", true) { r ->
+            if (r != null) offerUpdate(r)
+            else android.widget.Toast.makeText(this, "You're up to date (v${Updater.current(this)})", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
 }

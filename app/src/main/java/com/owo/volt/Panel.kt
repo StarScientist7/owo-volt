@@ -264,7 +264,8 @@ fun Activity.ask(title: String, msg: String, yes: String, no: String?, danger: B
     dlg.show()
 }
 
-fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List<Pair<String, String>>, repo: String) {
+fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List<Pair<String, String>>, repo: String,
+                        onUpdate: (() -> Unit)? = null) {
     val (dlg, box) = openSheet()
     box.addView(ImageView(this).apply { setImageResource(applicationInfo.icon) }, lin(dpi(64), dpi(64)))
     box.addView(label(name.uppercase(), 24f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.12f },
@@ -285,6 +286,7 @@ fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List
         if (k == "SOURCE") r.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/$repo"))) }
         box.addView(r, lin(MATCH, WRAP))
     }
-    box.addView(key("Close", Key.AMBER) { dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
+    onUpdate?.let { f -> box.addView(key("Check for updates") { dlg.dismiss(); f() }, lin(MATCH, WRAP).apply { topMargin = dpi(18) }) }
+    box.addView(key("Close", Key.AMBER) { dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
     dlg.show()
 }

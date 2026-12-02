@@ -34,6 +34,7 @@ Arm it while charging in a public place (it asks every time you plug in). If the
 ### Also
 - 🔋 **Low battery** warnings at 20% and 10%, and 🌡 **too hot** warnings at 45 °C
 - Readouts for temperature, voltage, health and current (mA / W)
+- **Updates itself:** when a new version is out, it offers it in the app (no GitHub hunting)
 
 ## The look: an instrument panel
 A dark graphite panel with one warm amber colour (red only for danger, green only for full), the **B612** cockpit font, and a real **analogue meter**: the needle swings in on a spring, with a red low zone and a red mark at your unplug-alarm level.
