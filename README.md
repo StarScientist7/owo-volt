@@ -74,6 +74,14 @@ The voice clips are already in `app/src/main/assets/voice/`. To re-record them (
 
 Anti-theft films whoever holds the phone when the alarm goes off. Only arm it on your own phone, and check the laws on recording people where you live.
 
+## Support OWO ♥
+
+OWO apps are free, with no ads, made by one person in Uganda. If one of them made your day easier, a small tip helps keep them coming:
+
+**MTN Mobile Money: 0780 449828**
+
+(In the app: About → *Support OWO* copies the number and opens the MoMo menu for you.)
+
 ## Licence
 
 **GNU GPL v3.0**. See [LICENSE](LICENSE).
