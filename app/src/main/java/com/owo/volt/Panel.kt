@@ -265,7 +265,7 @@ fun Activity.ask(title: String, msg: String, yes: String, no: String?, danger: B
 }
 
 fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List<Pair<String, String>>, repo: String,
-                        onUpdate: (() -> Unit)? = null, onSupport: (() -> Unit)? = null) {
+                        onUpdate: (() -> Unit)? = null, onSupport: (() -> Unit)? = null, love: Boolean = false) {
     val (dlg, box) = openSheet()
     box.addView(ImageView(this).apply { setImageResource(applicationInfo.icon) }, lin(dpi(64), dpi(64)))
     box.addView(label(name.uppercase(), 24f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.12f },
@@ -275,6 +275,7 @@ fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List
     box.addView(label(tagline, 14f, Pal.muted).apply { gravity = Gravity.CENTER }, lin(WRAP, WRAP).apply { topMargin = dpi(8) })
     box.addView(label(blurb, 14f, alpha(Pal.ink, 0.85f)).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.3f) },
         lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+    if (love) box.addView(loveCard(dlg), lin(MATCH, WRAP).apply { topMargin = dpi(16) })
     box.addView(View(this), lin(1, dpi(14)))
     val all = listOf("MADE BY" to "STAR (Primeline) · Uganda 🇺🇬", "PART OF" to "The OWO apps") + rows +
         listOf("FONT" to "B612 by Airbus / the B612 Project (SIL Open Font Licence)", "SOURCE" to "github.com/$repo")

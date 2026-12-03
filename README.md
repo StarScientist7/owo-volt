@@ -74,6 +74,18 @@ The voice clips are already in `app/src/main/assets/voice/`. To re-record them (
 
 Anti-theft films whoever holds the phone when the alarm goes off. Only arm it on your own phone, and check the laws on recording people where you live.
 
+## Privacy
+
+Your battery readings and power-cut log stay on your phone. No account, no ads, no location tracking.
+
+To power the **♥ love tracker** in About (how many phones use OWO VOLT right now, and ever), the app sends a few **anonymous** numbers to the OWO stats server (Google Firebase):
+
+- a random ID made on first launch (not linked to your name, number, Google account or phone serial)
+- once a day: the app version, your country (from the mobile network or SIM, not GPS), phone model, Android version, how many times you opened the app, and how many power cuts were logged that day
+- while the app is on screen: a tiny "I'm here" ping every minute (a few KB per hour)
+
+Only the developer can read the daily numbers; other phones only see the two totals in the love tracker.
+
 ## Support OWO ♥
 
 OWO apps are free, with no ads, made by one person in Uganda. If one of them made your day easier, a small tip helps keep them coming:

@@ -372,7 +372,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        Updater.resume(this)
+        Updater.resume(this); Love.resume(this)
         Updater.check(this, "owo-volt", false) { it?.let { r -> offerUpdate(r) } }
         show(Volt.read(this, registerReceiver(batt, IntentFilter(Intent.ACTION_BATTERY_CHANGED))))
         refreshToggles(false); tick.run()
@@ -394,7 +394,7 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onPause() { try { unregisterReceiver(batt) } catch (_: Exception) {}; tickH.removeCallbacksAndMessages(null); super.onPause() }
+    override fun onPause() { Love.pause(this); try { unregisterReceiver(batt) } catch (_: Exception) {}; tickH.removeCallbacksAndMessages(null); super.onPause() }
 
     private fun show(b: Volt.Batt?) {
         b ?: return
@@ -532,11 +532,9 @@ class MainActivity : Activity() {
 
     private fun about() = aboutSheet(
         "OWO Volt", "Battery & mains monitor",
-        "Tells you when to unplug, times every power cut you confirm, and guards your phone while it charges in public. " +
-            "Everything stays on this phone.",
-        listOf("VOICE" to "Ava, a Microsoft neural voice (pre-recorded with edge-tts). Not affiliated with Microsoft.",
-            "YOUR DATA" to "Battery and outage logs never leave this phone"),
-        "StarScientist7/owo-volt", onUpdate = { checkUpdates() }, onSupport = { supportSheet() })
+        "Tells you when to unplug, times every power cut you confirm, and guards your phone while it charges in public.",
+        listOf("VOICE" to "Ava, a Microsoft neural voice (pre-recorded with edge-tts). Not affiliated with Microsoft."),
+        "StarScientist7/owo-volt", onUpdate = { checkUpdates() }, onSupport = { supportSheet() }, love = true)
 
     private fun supportSheet() {
         val (dlg, box) = openSheet()
