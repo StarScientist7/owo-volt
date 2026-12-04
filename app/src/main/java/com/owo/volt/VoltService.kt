@@ -74,6 +74,7 @@ class VoltService : Service() {
     companion object {
         const val ACT_ARM = "com.owo.volt.ARM"; const val ACT_DISARM = "com.owo.volt.DISARM"
         fun start(c: Context, act: String? = null) {
+            if (BuildConfig.DEBUG) return          // the OWO test copy never watches the battery (no double alarms)
             c.startForegroundService(Intent(c, VoltService::class.java).also { if (act != null) it.action = act }); Brain.schedule(c) }
     }
 }

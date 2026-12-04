@@ -157,6 +157,9 @@ class MainActivity : Activity() {
     private lateinit var lamp: Led
     private lateinit var title: TextView
     private var lastPlugged: Boolean? = null
+    private var lastFull: Boolean? = null; private var lastHot: Boolean? = null; private var lastArmed: Boolean? = null
+    private var testCut = false; private var testGuard = false      // test copy only
+    private var lastCut = -1L; private var lastBatt: Volt.Batt? = null
     private lateinit var tiles: List<Pair<TextView, TextView>>
     private lateinit var cutNow: TextView
     private lateinit var cutWeek: TextView
@@ -172,6 +175,14 @@ class MainActivity : Activity() {
     private lateinit var theftBtn: TextView
     private lateinit var banner: LinearLayout
     private lateinit var bannerText: TextView
+    private lateinit var owo: Owo
+    private lateinit var scroll: ScrollView
+    private lateinit var aboutView: TextView
+    private lateinit var meterBox: FrameLayout
+    private lateinit var controls: View
+    private lateinit var cutsBox: View
+    private lateinit var updSlot: FrameLayout
+    private lateinit var tipSlot: FrameLayout
     private val tickH = Handler(Looper.getMainLooper())
     private val tick = object : Runnable { override fun run() { refreshCuts(); tickH.postDelayed(this, 15_000) } }
 
@@ -187,8 +198,8 @@ class MainActivity : Activity() {
         bg = PanelBg(this)
         frame.addView(bg, FrameLayout.LayoutParams(MATCH, MATCH))
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        frame.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; addView(col) },
-            FrameLayout.LayoutParams(MATCH, MATCH))
+        scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; addView(col) }
+        frame.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
         val scrim = scrim()
         frame.addView(scrim, FrameLayout.LayoutParams(MATCH, 0))
         frame.setOnApplyWindowInsetsListener { _, ins ->
@@ -204,28 +215,55 @@ class MainActivity : Activity() {
         title = label("OWO VOLT", 22f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.16f }
         top.addView(title, lin(WRAP, WRAP).apply { leftMargin = dpi(8) })
         top.addView(View(this), lin(0, 1, 1f))
-        top.addView(label("i", 15f, Pal.muted, Fonts.bold).apply {
+        aboutView = label("i", 15f, Pal.muted, Fonts.bold).apply {
             gravity = Gravity.CENTER; contentDescription = "About"
             background = ripple(shape(0, dp(6f), dpi(1), Pal.line), dp(6f))
             setOnClickListener { about() }
-        }, lin(dpi(34), dpi(34)))
-        col.addView(top, lin(MATCH, WRAP))
-        col.addView(caps("Battery & mains monitor  ·  " +
-            LocalDate.now().format(DateTimeFormatter.ofPattern("EEE d MMM"))), lin(MATCH, WRAP).apply { topMargin = dpi(4) })
+        }
+        top.addView(aboutView, lin(dpi(34), dpi(34)))
+        // OWO's stage: maker plate, subtitle, banner and the dial module, with OWO on a see-through layer on top
+        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        head.addView(top, lin(MATCH, WRAP))
+        val sub = caps("Battery & mains monitor  ·  " + LocalDate.now().format(DateTimeFormatter.ofPattern("EEE d MMM")))
+        head.addView(sub, lin(MATCH, WRAP).apply { topMargin = dpi(4) })
 
         banner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         module(banner, 14, Pal.red)
         banner.addView(caps("Action needed", Pal.red))
         bannerText = label("", 13.5f).apply { setLineSpacing(0f, 1.25f) }
         banner.addView(bannerText, lin(MATCH, WRAP).apply { topMargin = dpi(4) })
-        col.addView(banner, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+        head.addView(banner, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
 
         // the meter, in its own module
         val mm = FrameLayout(this)
         module(mm, 8)
         meter = Meter(this)
         mm.addView(meter)
-        col.addView(mm, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+        meterBox = mm
+        head.addView(mm, lin(MATCH, WRAP).apply { topMargin = dpi(30) })     // a little headroom: OWO walks the rim
+        val stage = FrameLayout(this).apply { clipChildren = false; clipToPadding = false; translationZ = 1f }
+        stage.addView(head, FrameLayout.LayoutParams(MATCH, WRAP))
+        owo = Owo(this); stage.addView(owo, FrameLayout.LayoutParams(MATCH, MATCH))
+        col.clipChildren = false; col.clipToPadding = false
+        col.addView(stage, lin(MATCH, WRAP))
+        fun inStage(v: View) = android.graphics.Rect(0, 0, v.width, v.height).also { stage.offsetDescendantRectToMyCoords(v, it) }
+        fun textBox(v: TextView): RectF { val r = inStage(v); val l = v.layout
+            var w = 0f; if (l != null) for (i in 0 until l.lineCount) w = maxOf(w, l.getLineRight(i))
+            return RectF(r.left.toFloat(), r.top.toFloat(), r.left + v.paddingLeft + (if (l != null) w else r.width().toFloat()), r.bottom.toFloat()) }
+        owo.scene(
+            floors = {
+                val t = textBox(title); val m = inStage(mm)
+                val fl = mutableListOf(RectF(t.right + dp(14f), 0f, inStage(aboutView).left - dp(6f), t.top + title.baseline + dp(3f)))   // beside "OWO VOLT"
+                if (banner.visibility != View.VISIBLE) fl += RectF(m.left + dp(4f), 0f, m.right - dp(4f), m.top + dp(1f))   // the dial's top rim (not under a banner)
+                fl
+            },
+            hide = { RectF(inStage(aboutView)) },
+            avoid = { listOf(textBox(title), textBox(sub), RectF(inStage(meter)).apply { inset(dp(30f), dp(30f)) }) +
+                (if (banner.visibility == View.VISIBLE) listOf(RectF(inStage(banner))) else emptyList()) },
+            screws = { val m = inStage(mm); listOf(PointF(m.left + dp(8.5f), m.top + dp(8.5f)), PointF(m.right - dp(8.5f), m.top + dp(8.5f))) })
+        owo.talk = { if (it.isNotEmpty()) owoSay(it) }
+        updSlot = FrameLayout(this); col.addView(updSlot, lin(MATCH, WRAP))
+        tipSlot = FrameLayout(this); col.addView(tipSlot, lin(MATCH, WRAP))
 
         // power-cut question (shows when an unplug is waiting for an answer)
         question = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -304,7 +342,7 @@ class MainActivity : Activity() {
         tv.addView(tvl, lin(0, WRAP, 1f))
         tv.addView(key("Play") { testVoice() })
         set.addView(tv)
-        col.addView(set, lin(MATCH, WRAP))
+        col.addView(set, lin(MATCH, WRAP)); controls = set
 
         // anti-theft
         col.addView(caps("Anti-theft"), lin(MATCH, WRAP).apply { topMargin = dpi(24); bottomMargin = dpi(8) })
@@ -335,7 +373,7 @@ class MainActivity : Activity() {
         cuts.addView(cutWeek)
         cutList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         cuts.addView(cutList, lin(MATCH, WRAP).apply { topMargin = dpi(8) })
-        col.addView(cuts, lin(MATCH, WRAP))
+        col.addView(cuts, lin(MATCH, WRAP)); cutsBox = cuts
         col.addView(label("Every unplug asks: was that a power cut? No answer in 5 minutes counts as one (unless the full-battery alarm had rung). Tap an entry to remove it.",
             12f, Pal.muted).apply { setLineSpacing(0f, 1.3f) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
 
@@ -373,7 +411,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Updater.resume(this); Love.resume(this)
-        Updater.check(this, "owo-volt", false) { it?.let { r -> offerUpdate(r) } }
+        Updater.check(this, "owo-volt", false) { r -> updStrip(); r?.let { offerUpdate(it) } }
+        owoTest(intent)
+        lastTouch = System.currentTimeMillis(); factsThisVisit = 0; owo.removeCallbacks(idle); owo.postDelayed(idle, 5_000)
         show(Volt.read(this, registerReceiver(batt, IntentFilter(Intent.ACTION_BATTERY_CHANGED))))
         refreshToggles(false); tick.run()
         val keepAlive = (Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
@@ -392,15 +432,21 @@ class MainActivity : Activity() {
             }
             else -> banner.visibility = View.GONE
         }
+        if (BuildConfig.DEBUG) banner.visibility = View.GONE        // the OWO test copy has no keep-alive by design
     }
 
-    override fun onPause() { Love.pause(this); try { unregisterReceiver(batt) } catch (_: Exception) {}; tickH.removeCallbacksAndMessages(null); super.onPause() }
+    override fun onPause() { owo.removeCallbacks(idle); Love.pause(this); try { unregisterReceiver(batt) } catch (_: Exception) {}; tickH.removeCallbacksAndMessages(null); super.onPause() }
 
     private fun show(b: Volt.Batt?) {
         b ?: return
-        if (lastPlugged == false && b.plugged) meter.post { plugStrike() }
+        if (lastPlugged == false && b.plugged) { meter.post { plugStrike() }; owo.react("plug"); owoSay(OwoLines.plug(), true) }
+        if (lastPlugged == true && !b.plugged) owo.react("unplug")
         lastPlugged = b.plugged
         val hot = b.tempC >= Volt.HOT_C
+        val isFull = b.plugged && (b.full || b.level >= 100)
+        if (lastFull == false && isFull) { owo.react("full"); owoSay(OwoLines.full(), true) }
+        if (lastHot == false && hot) { owo.react("hot"); owoSay(OwoLines.hot(), true) }
+        lastFull = isFull; lastHot = hot; lastBatt = b
         meter.level = b.level; meter.charging = b.plugged && !b.full; meter.hot = hot; meter.full = b.full || (b.plugged && b.level >= 100)
         meter.target = Volt.target(this)
         meter.status = when {
@@ -472,6 +518,8 @@ class MainActivity : Activity() {
         tgt.text = "${Volt.target(this)}%"
         swVoice.set(Volt.voice(this), animate); swLow.set(Volt.lowWarn(this), animate)
         val armed = Theft.armed(this)
+        if (lastArmed != null && lastArmed != armed) owoSay(if (armed) OwoLines.guard() else OwoLines.disarm(), true)
+        lastArmed = armed; owo.guard = armed || testGuard
         theftLed.lit = armed
         theftSub.text = if (armed) "ARMED. If the charger is pulled while the phone is locked, a siren sounds and the front camera films whoever did it. Unlocking stops it."
             else "Arm it while charging in a public place. Pulling the charger while the phone is locked sets off a siren and films the thief."
@@ -495,6 +543,10 @@ class MainActivity : Activity() {
         }
         val start = Volt.cutStart(this)
         bg.storm = start > 0
+        owo.cut = start > 0 || testCut
+        if (lastCut > 0 && start == 0L) Volt.cuts(this).lastOrNull()?.let { c -> owo.react("back"); owoSay(OwoLines.back(Volt.dur(c.end - c.start)), true) }
+        else if (lastCut == 0L && start > 0) owoSay(OwoLines.cut(Volt.dur(now - start)), true)
+        lastCut = start
         if (start > 0) { cutNow.text = "⚡ POWER OFF · ${Volt.dur(now - start).uppercase()} SO FAR"; cutNow.visibility = View.VISIBLE }
         else cutNow.visibility = View.GONE
         val cuts = Volt.cuts(this)
@@ -534,7 +586,7 @@ class MainActivity : Activity() {
         "OWO Volt", "Battery & mains monitor",
         "Tells you when to unplug, times every power cut you confirm, and guards your phone while it charges in public.",
         listOf("VOICE" to "Ava, a Microsoft neural voice (pre-recorded with edge-tts). Not affiliated with Microsoft."),
-        "StarScientist7/owo-volt", onUpdate = { checkUpdates() }, onSupport = { supportSheet() }, love = true)
+        "StarScientist7/owo-volt", onUpdate = { checkUpdates() }, onSupport = { supportSheet() }, onTour = { tour() })
 
     private fun supportSheet() {
         val (dlg, box) = openSheet()
@@ -558,11 +610,30 @@ class MainActivity : Activity() {
         box.addView(label("Installed: ${Updater.current(this)}", 13.5f, Pal.muted, Fonts.mono))
         if (r.notes.isNotBlank()) box.addView(label(r.notes.replace("**", "").take(600), 13.5f, alpha(Pal.ink, 0.85f)).apply {
             setLineSpacing(0f, 1.3f) }, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
-        val info = label("%.1f MB".format(r.size / 1048576.0) + if (Updater.metered(this)) " · on mobile data" else " · on Wi-Fi", 13f, Pal.muted, Fonts.mono).apply { gravity = Gravity.CENTER }
+        val ready = Updater.ready(this, r)
+        val info = label(if (ready) "Already downloaded · installs in seconds"
+            else "%.1f MB".format(r.size / 1048576.0) + if (Updater.metered(this)) " · on mobile data" else " · on Wi-Fi", 13f, Pal.muted, Fonts.mono).apply { gravity = Gravity.CENTER }
         box.addView(info, lin(MATCH, WRAP).apply { topMargin = dpi(16) })
-        box.addView(key("Update now", Key.AMBER) { Updater.start(this, r) { info.text = it } }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        box.addView(key(if (ready) "Install now" else "Update now", Key.AMBER) { Updater.start(this, r) { info.text = it } }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
         box.addView(key("Later") { Updater.later(this, r); dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        dlg.setOnDismissListener { updStrip() }
         dlg.show()
+    }
+
+    /** after "Later": a small strip stays until they update (says "ready" once it's pre-downloaded on Wi-Fi) */
+    private fun updStrip() {
+        updSlot.removeAllViews()
+        val r = Updater.available(this) ?: return
+        val ready = Updater.ready(this, r)
+        updSlot.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(16), dpi(12), dpi(14), dpi(12))
+            background = ripple(shape(alpha(Pal.amber, 0.08f), dp(6f), dpi(1), alpha(Pal.amber, 0.5f)), dp(6f))
+            addView(Led(this@MainActivity).apply { lit = true })
+            addView(label("MODEL ${r.version} " + (if (ready) "READY TO INSTALL" else "IS OUT"), 12.5f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.08f },
+                lin(0, WRAP, 1f).apply { leftMargin = dpi(8) })
+            addView(label(if (ready) "INSTALL →" else "UPDATE →", 12f, Pal.amber, Fonts.bold))
+            setOnClickListener { offerUpdate(r) }
+        }, FrameLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dpi(14) })
     }
 
     private fun checkUpdates() {
@@ -571,5 +642,120 @@ class MainActivity : Activity() {
             if (r != null) offerUpdate(r)
             else android.widget.Toast.makeText(this, "You're up to date (v${Updater.current(this)})", android.widget.Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // ---------------------------------------------------------------- OWO
+    private var entered = false
+    override fun onWindowFocusChanged(f: Boolean) {
+        super.onWindowFocusChanged(f)
+        if (!f || entered) return
+        entered = true
+        owo.postDelayed({ owo.enter() }, 900)
+        owo.postDelayed({ if (Tour.welcomed(this)) greetLine() }, 3000)
+        scroll.postDelayed({ welcomeOrTip() }, 1600)
+    }
+    private var lastSay = 0L; private var lastTouch = 0L; private var lastFact = 0L; private var factsThisVisit = 0
+    private fun owoSay(text: String, force: Boolean = false) {
+        if (!::owo.isInitialized) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSay < 20_000) return
+        lastSay = now; owo.say(text)
+    }
+    /** a hello on opening, at most every 30 min (a cut, the guard or heat come first) */
+    private fun greetLine() {
+        val pr = getSharedPreferences("owo", MODE_PRIVATE)
+        if (System.currentTimeMillis() - pr.getLong("greeted", 0) < 30 * 60_000) return
+        val b = lastBatt; val h = java.time.LocalTime.now().hour
+        val line = when {
+            Volt.cutStart(this) > 0 || Theft.armed(this) -> return        // he already said it when the screen opened
+            b != null && b.tempC >= Volt.HOT_C -> return
+            b != null && !b.plugged && b.level <= 20 -> OwoLines.low(b.level)
+            h >= 22 || h < 5 -> OwoLines.late()
+            h in 5..10 -> OwoLines.morning()
+            else -> return
+        }
+        pr.edit().putLong("greeted", System.currentTimeMillis()).apply()
+        owoSay(line, force = true)
+    }
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { lastTouch = System.currentTimeMillis(); return super.dispatchTouchEvent(e) }
+    /** idle for 45 s: a short fact (at most every 3 minutes, 3 per visit) */
+    private val idle = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            if (now - lastTouch > 45_000 && now - lastFact > 180_000 && factsThisVisit < 3 && hasWindowFocus()) {
+                lastFact = now; factsThisVisit++; owoSay(OwoLines.fact())
+            }
+            owo.postDelayed(this, 5_000)
+        }
+    }
+    /** test copies only: adb shell am start -f 0x20000000 -n com.owo.volt.test/com.owo.volt.MainActivity --es owo_act meter */
+    private fun owoTest(i: Intent?) {
+        if (!BuildConfig.DEBUG) return
+        val a = i?.getStringExtra("owo_act") ?: return
+        i.removeExtra("owo_act")
+        owo.postDelayed({
+            when (a) {
+                "plug" -> { owo.react("plug"); owoSay(OwoLines.plug(), true) }
+                "full" -> { owo.react("full"); owoSay(OwoLines.full(), true) }
+                "hot" -> { owo.react("hot"); owoSay(OwoLines.hot(), true) }
+                "cut" -> { testCut = true; owo.cut = true; owoSay(OwoLines.cut("12 min"), true) }
+                "back" -> { testCut = false; owo.cut = false; owo.react("back"); owoSay(OwoLines.back("2 h 10 min"), true) }
+                "guard" -> { testGuard = true; owo.guard = true; owoSay(OwoLines.guard(), true) }
+                "unguard" -> { testGuard = false; owo.guard = false; owoSay(OwoLines.disarm(), true) }
+                "morning" -> owoSay(OwoLines.morning(), true)
+                "fact" -> owoSay(OwoLines.fact(), true)
+                "tour" -> tour()
+                "welcome" -> Tour.welcome(this, "OWO Volt") { tour() }
+                "tip" -> { tipSlot.removeAllViews(); tipSlot.addView(Tour.tipCard(this, scroll, (tips().firstOrNull { it.id.startsWith("promo") } ?: tips().first())),
+                    FrameLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dpi(14) }) }
+                else -> owo.doAct(a)
+            }
+        }, 300)
+    }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i) }
+
+    // ---------------------------------------------------------------- showing people around
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (!Tour.back()) super.onBackPressed() }
+
+    private var welcomedNow = false
+    private fun welcomeOrTip() {
+        if (welcomedNow || isFinishing) return
+        welcomedNow = true
+        if (!Tour.welcomed(this)) { Tour.welcome(this, "OWO Volt") { tour() }; return }
+        val t = Tour.pickTip(this, tips()) ?: return
+        tipSlot.addView(Tour.tipCard(this, scroll, t), FrameLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dpi(14) })
+    }
+
+    private fun stDial() = Stop("the dial", "Battery level, charging current and heat at a glance. The red mark is your unplug alarm.", { listOf(meterBox) })
+    private fun stControls() = Stop("controls", "Move the red mark with − and +, and switch Ava's voice and the low-battery warnings on or off.", { listOf(controls) })
+    private fun stGuard() = Stop("charger guard", "Charging in public? Arm it. If someone pulls the charger while the phone is locked, a siren sounds and the front camera films them.", { listOf(theftCard) })
+    private fun stCuts() = Stop("outage log", "Every unplug asks: was that a power cut? Confirmed cuts are timed and kept here.", { listOf(cutsBox) })
+    private fun stAbout() = Stop("the  i  button", "Updates, Support OWO, and this tour again.", { listOf(aboutView) })
+    private fun tourStops() = listOf(stDial(), stControls(), stGuard(), stCuts(), stAbout())
+    private fun tour() { scroll.smoothScrollTo(0, 0); Tour.run(this, scroll, tourStops()) }
+
+    private fun has(pkg: String) = try { packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false }
+    private val site = "https://starscientist7.github.io/owo/"
+    /** OWO recommends his siblings, but only the apps this phone doesn't already have */
+    private fun promos() = listOf(
+        Triple("com.owo.tik", "promo_tik", "My friend OWO TIK saves videos and songs from TikTok and YouTube, and shows the data cost first."),
+        Triple("com.owo.buzz", "promo_buzz", "OWO Buzz is an alarm that only vibrates: it wakes you without waking the whole room."),
+        Triple("com.owo.planner", "promo_planner", "OWO Planner turns big goals into small steps, with streaks and keepsakes to earn."),
+        Triple("com.owo.sentinel", "promo_sentinel", "If a thief swaps your SIM, OWO Sentinel quietly texts you where your phone is."),
+    ).filter { !has(it.first) }.map { (_, id, text) -> Tip(id, text, link = "Get it free →" to site) }
+
+    /** two Volt tips, then one OWO sibling, and so on */
+    private fun tips(): List<Tip> {
+        val t = listOf(
+            Tip("target", "Set the red mark to 80% or 90%: Ava tells you to unplug before the battery sits at full for hours.", stControls()),
+            Tip("guard", "Charging at a café or in class? Arm the charger guard before you look away.", stGuard()),
+            Tip("cuts", "Logged a power cut by mistake? Tap it in the outage log to remove it.", stCuts()),
+            Tip("hot", "Over 45°C the dial turns red. Take the phone out of the sun or off the charger for a while."),
+            Tip("voice", "Tap Play under Voice test to hear Ava read your battery level.", stControls()),
+            Tip("about", "Tap  i  to check for updates or replay this tour.", stAbout()))
+        val pr = promos().shuffled().toMutableList(); val out = ArrayList<Tip>()
+        t.forEachIndexed { i, tip -> out += tip; if (i % 2 == 1 && pr.isNotEmpty()) out += pr.removeAt(0) }
+        return out + pr
     }
 }

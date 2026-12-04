@@ -18,8 +18,8 @@ android {
         applicationId = "com.owo.volt"
         minSdk = 29
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "2.0"
     }
     signingConfigs {
         if (keyProps.containsKey("storeFile")) create("release") {
@@ -29,10 +29,13 @@ android {
             keyPassword = keyProps.getProperty("keyPassword")
         }
     }
+    buildFeatures { buildConfig = true }
     buildTypes { release {
         isMinifyEnabled = false
         signingConfigs.findByName("release")?.let { signingConfig = it }
-    } }
+    }
+    // test copy (com.owo.volt.test) sits beside the real app; only it accepts the OWO test hook
+    debug { applicationIdSuffix = ".test"; versionNameSuffix = "-test" } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

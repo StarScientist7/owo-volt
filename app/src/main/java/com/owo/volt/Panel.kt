@@ -265,7 +265,7 @@ fun Activity.ask(title: String, msg: String, yes: String, no: String?, danger: B
 }
 
 fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List<Pair<String, String>>, repo: String,
-                        onUpdate: (() -> Unit)? = null, onSupport: (() -> Unit)? = null, love: Boolean = false) {
+                        onUpdate: (() -> Unit)? = null, onSupport: (() -> Unit)? = null, love: Boolean = false, onTour: (() -> Unit)? = null) {
     val (dlg, box) = openSheet()
     box.addView(ImageView(this).apply { setImageResource(applicationInfo.icon) }, lin(dpi(64), dpi(64)))
     box.addView(label(name.uppercase(), 24f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.12f },
@@ -275,9 +275,9 @@ fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List
     box.addView(label(tagline, 14f, Pal.muted).apply { gravity = Gravity.CENTER }, lin(WRAP, WRAP).apply { topMargin = dpi(8) })
     box.addView(label(blurb, 14f, alpha(Pal.ink, 0.85f)).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.3f) },
         lin(MATCH, WRAP).apply { topMargin = dpi(14) })
-    if (love) box.addView(loveCard(dlg), lin(MATCH, WRAP).apply { topMargin = dpi(16) })
+    // love tracker card is TIK-only now; Love.kt still sends the anonymous stats for OWO STATS
     box.addView(View(this), lin(1, dpi(14)))
-    val all = listOf("MADE BY" to "STAR (Primeline) · Uganda 🇺🇬", "PART OF" to "The OWO apps") + rows +
+    val all = listOf("PART OF" to "The OWO apps") + rows +
         listOf("FONT" to "B612 by Airbus / the B612 Project (SIL Open Font Licence)", "SOURCE" to "github.com/$repo")
     for ((k, v) in all) {
         box.addView(View(this).apply { setBackgroundColor(Pal.line) }, lin(MATCH, dpi(1)))
@@ -287,8 +287,10 @@ fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List
         if (k == "SOURCE") r.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/$repo"))) }
         box.addView(r, lin(MATCH, WRAP))
     }
-    onSupport?.let { f -> box.addView(key("Support OWO ♥", Key.AMBER) { dlg.dismiss(); f() }, lin(MATCH, WRAP).apply { topMargin = dpi(18) }) }
-    onUpdate?.let { f -> box.addView(key("Check for updates") { dlg.dismiss(); f() }, lin(MATCH, WRAP).apply { topMargin = dpi(18) }) }
-    box.addView(key("Close", Key.AMBER) { dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+    fun TextView.small() = apply { textSize = 11.5f; setPadding(dpi(14), dpi(10), dpi(14), dpi(10)) }   // slimmer keys
+    onSupport?.let { f -> box.addView(key("Support OWO ♥", Key.AMBER) { dlg.dismiss(); f() }.small(), lin(MATCH, WRAP).apply { topMargin = dpi(18) }) }
+    onUpdate?.let { f -> box.addView(key("Check for updates") { dlg.dismiss(); f() }.small(), lin(MATCH, WRAP).apply { topMargin = dpi(if (onSupport == null) 18 else 8) }) }
+    onTour?.let { f -> box.addView(key("Show me around again") { dlg.dismiss(); f() }.small(), lin(MATCH, WRAP).apply { topMargin = dpi(8) }) }
+    box.addView(key("Close", Key.AMBER) { dlg.dismiss() }.small(), lin(MATCH, WRAP).apply { topMargin = dpi(8) })
     dlg.show()
 }

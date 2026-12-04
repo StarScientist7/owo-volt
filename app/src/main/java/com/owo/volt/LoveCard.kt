@@ -46,7 +46,7 @@ fun Activity.loveCard(dlg: Dialog): View {
             if (!Updater.online(this@loveCard)) note.text = "offline: numbers show when you're connected"
             Love.count(this@loveCard) {
                 liveN.text = show(Love.live); allN.text = show(Love.allTime)
-                if (Love.live >= 0) note.text = "counted anonymously · live = last 2 min"
+                if (Love.live >= 0) note.text = "counted anonymously · live = last 5 s"
             }
             card.postDelayed(this, 15_000)
         }

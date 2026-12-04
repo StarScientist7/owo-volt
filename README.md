@@ -31,10 +31,14 @@ Arm it while charging in a public place (it asks every time you plug in). If the
 - the **front camera films the thief**, with sound, and comes straight back if they turn the screen off
 - **only unlocking the phone** (PIN, pattern or face) stops it. Then the video plays back for you.
 
+### ⛑ Meet OWO
+A little engineer in an amber hard hat lives at the top of the panel. He tightens the panel's screws, checks the dial with a multimeter, recharges himself, catches sparks in a jar and naps late at night with his headlamp off. He cheers when you plug in, tells you when it's time to unplug, fans himself when the phone runs hot, holds up a lantern during a power cut and stands guard while the charger guard is armed. Tap him to say hi, or pick him up and drop him. He never appears on the thief alarm screen.
+
 ### Also
 - 🔋 **Low battery** warnings at 20% and 10%, and 🌡 **too hot** warnings at 45 °C
 - Readouts for temperature, voltage, health and current (mA / W)
-- **Updates itself:** when a new version is out, it offers it in the app (no GitHub hunting)
+- **A short tour** on first open, plus occasional "did you know?" tips
+- **Updates itself:** when a new version is out, it offers it in the app (no GitHub hunting). On free Wi-Fi it downloads the update in the background, so installing is one tap
 
 ## The look: an instrument panel
 A dark graphite panel with one warm amber colour (red only for danger, green only for full), the **B612** cockpit font, and a real **analogue meter**: the needle swings in on a spring, with a red low zone and a red mark at your unplug-alarm level.
@@ -78,17 +82,17 @@ Anti-theft films whoever holds the phone when the alarm goes off. Only arm it on
 
 Your battery readings and power-cut log stay on your phone. No account, no ads, no location tracking.
 
-To power the **♥ love tracker** in About (how many phones use OWO VOLT right now, and ever), the app sends a few **anonymous** numbers to the OWO stats server (Google Firebase):
+So the developer can see how many phones use OWO Volt (right now, and ever), the app sends a few **anonymous** numbers to the OWO stats server (Google Firebase):
 
 - a random ID made on first launch (not linked to your name, number, Google account or phone serial)
 - once a day: the app version, your country (from the mobile network or SIM, not GPS), phone model, Android version, how many times you opened the app, and how many power cuts were logged that day
-- while the app is on screen: a tiny "I'm here" ping every minute (a few KB per hour)
+- while the app is on screen: a tiny "I'm here" ping every 3 seconds, so the live count stays accurate (about 2 MB per hour of screen time; nothing when the app is closed)
 
-Only the developer can read the daily numbers; other phones only see the two totals in the love tracker.
+Only the developer can read these numbers.
 
 ## Support OWO ♥
 
-OWO apps are free, with no ads, made by one person in Uganda. If one of them made your day easier, a small tip helps keep them coming:
+OWO apps are free, with no ads, made by one person. If one of them made your day easier, a small tip helps keep them coming:
 
 **MTN Mobile Money: 0780 449828**
 
