@@ -121,6 +121,6 @@ class Theft(private val c: Context, private val voice: Voice) {
         const val GRACE_MS = 5_000L
         private fun f(c: Context) = File(c.filesDir, "theft-armed.txt")   // a file: read by several processes
         fun armed(c: Context) = try { f(c).readText().trim() == "1" } catch (_: Exception) { false }
-        fun setArmed(c: Context, on: Boolean) = f(c).writeText(if (on) "1" else "0")
+        fun setArmed(c: Context, on: Boolean) = Volt.writeAtomic(f(c), if (on) "1" else "0")
     }
 }

@@ -265,8 +265,9 @@ fun Activity.ask(title: String, msg: String, yes: String, no: String?, danger: B
 }
 
 fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List<Pair<String, String>>, repo: String,
-                        onUpdate: (() -> Unit)? = null, onSupport: (() -> Unit)? = null, love: Boolean = false, onTour: (() -> Unit)? = null) {
+                        onUpdate: (() -> Unit)? = null, onSupport: (() -> Unit)? = null, love: Boolean = false, onTour: (() -> Unit)? = null, onBackup: (() -> Unit)? = null) {
     val (dlg, box) = openSheet()
+    val stops = ArrayList<Stop>(); val details = ArrayList<View>()      // the About tour, built alongside the sheet
     box.addView(ImageView(this).apply { setImageResource(applicationInfo.icon) }, lin(dpi(64), dpi(64)))
     box.addView(label(name.uppercase(), 24f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.12f },
         lin(WRAP, WRAP).apply { topMargin = dpi(10) })
@@ -285,12 +286,40 @@ fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List
         r.addView(caps(k), lin(dpi(92), WRAP))
         r.addView(label(v, 13.5f, if (k == "SOURCE") Pal.amber else Pal.ink), lin(0, WRAP, 1f))
         if (k == "SOURCE") r.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/$repo"))) }
-        box.addView(r, lin(MATCH, WRAP))
+        box.addView(r, lin(MATCH, WRAP)); details += r
     }
+    stops += Stop("the details", "What this app is part of, its fonts, and its source code: tap SOURCE to see every line on GitHub.", { details })
     fun TextView.small() = apply { textSize = 11.5f; setPadding(dpi(14), dpi(10), dpi(14), dpi(10)) }   // slimmer keys
-    onSupport?.let { f -> box.addView(key("Support OWO ♥", Key.AMBER) { dlg.dismiss(); f() }.small(), lin(MATCH, WRAP).apply { topMargin = dpi(18) }) }
-    onUpdate?.let { f -> box.addView(key("Check for updates") { dlg.dismiss(); f() }.small(), lin(MATCH, WRAP).apply { topMargin = dpi(if (onSupport == null) 18 else 8) }) }
-    onTour?.let { f -> box.addView(key("Show me around again") { dlg.dismiss(); f() }.small(), lin(MATCH, WRAP).apply { topMargin = dpi(8) }) }
-    box.addView(key("Close", Key.AMBER) { dlg.dismiss() }.small(), lin(MATCH, WRAP).apply { topMargin = dpi(8) })
+    onSupport?.let { f -> (key("Support & feedback ♥", Key.AMBER) { dlg.dismiss(); f() }.small()).let { b -> box.addView(b, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
+        stops += Stop("support & feedback", "Tell OWO what you think (an idea, a bug, a kind word), straight to the person who makes it. And if OWO helps you, a small tip is welcome. Totally optional.", { listOf(b) }) } }
+    // the little tools: one row of drawn tiles instead of a stack of buttons (room for more later, same height)
+    val tools = LinearLayout(this)
+    val doodles = mutableListOf<Doodle>()
+    fun tile(word: String, d: Doodle, go: () -> Unit) {
+        val t = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(0, dpi(12), 0, dpi(10)); background = shape(Pal.face, dp(6f), dpi(1), Pal.line)
+            contentDescription = word; isClickable = true
+            setOnClickListener { d.sketch(0, 300); performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); postDelayed({ dlg.dismiss(); go() }, 330) }
+        }
+        t.addView(d, lin(dpi(40), dpi(40)))
+        t.addView(TextView(this).apply { text = word; textSize = 10.5f; setTextColor(Pal.muted); typeface = Fonts.mono; gravity = Gravity.CENTER; isAllCaps = true; letterSpacing = 0.12f },
+            lin(MATCH, WRAP).apply { topMargin = dpi(6) })
+        tools.addView(t, lin(0, WRAP, 1f).apply { if (tools.childCount > 0) leftMargin = dpi(8) })
+        doodles += d
+    }
+    onUpdate?.let { f -> tile("Update", Doodle(this, "M80,50 C80,30 66,18 50,18 C34,18 20,30 20,50 C20,70 34,82 50,82 C62,82 72,76 78,66 M78,66 L80,80 M78,66 L66,70", accent = "M55,28 L40,53 L52,53 L46,72 L62,46 L50,46 Z", inkC = Pal.ink, accentC = Pal.amber), f) }
+    onBackup?.let { f -> tile("Backup", Doodle(this, "M28,12 L62,12 L74,24 L74,88 L28,88 Z M38,12 L38,24 M48,12 L48,24 M58,12 L58,22", accent = "M51,38 L51,70 M40,59 L51,71 L62,59", inkC = Pal.ink, accentC = Pal.amber), f) }
+    onTour?.let { f -> tile("Tour", Doodle(this, "M16,66 C16,42 32,26 50,26 C68,26 84,42 84,66 M22,48 L29,51 M50,26 L50,34 M78,48 L71,51 M34,32 L38,38 M66,32 L62,38 M14,74 L86,74", accent = "M50,66 L66,40", mark = "O50,66,4", inkC = Pal.ink, accentC = Pal.amber, markC = Pal.red), f) }
+    if (tools.childCount > 0) {
+        box.addView(tools, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        stops += Stop("the little tools", "UPDATE checks for a new version right now. BACKUP saves your settings and power-cut log to a file. TOUR replays the walk-through.", { listOf(tools) })
+    }
+    dlg.setOnShowListener { doodles.forEachIndexed { n, d -> d.sketch(250L + n * 110L) } }
+    var touring = false
+    dlg.setOnDismissListener { if (touring) Tour.back() }      // closing the sheet mid-About-tour ends that tour (only that one)
     dlg.show()
+    if (Tour.aboutNext) { Tour.aboutNext = false
+        box.postDelayed({ touring = true
+            Tour.run(this, box.parent as ScrollView, stops, onEnd = { touring = false }, root = dlg.findViewById(android.R.id.content)) }, 450) }
 }

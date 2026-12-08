@@ -18,7 +18,8 @@ import android.widget.ScrollView
 import java.time.LocalDate
 
 class Stop(val title: String, val body: String, val targets: () -> List<View>,
-           val before: (() -> Unit)? = null, val after: (() -> Unit)? = null)
+           val before: (() -> Unit)? = null, val after: (() -> Unit)? = null,
+           val extra: Pair<String, () -> Unit>? = null)   // optional second button, e.g. "Show me the About page"
 
 class Tip(val id: String, val text: String, val stop: Stop? = null, val link: Pair<String, String>? = null)   // link = label to url
 
@@ -94,9 +95,12 @@ object Tour {
     /** Back button during a tour ends it; true = handled */
     fun back(): Boolean { val f = active ?: return false; f(); return true }
 
-    fun run(a: Activity, scroll: ScrollView, stops: List<Stop>, onEnd: () -> Unit = {}) {
+    /** set just before opening About: the About sheet then shows itself around */
+    @Volatile var aboutNext = false
+
+    /** root = the window to light up: the app screen by default, or a sheet's own window (the About tour) */
+    fun run(a: Activity, scroll: ScrollView, stops: List<Stop>, onEnd: () -> Unit = {}, root: FrameLayout = a.findViewById(android.R.id.content)) {
         if (active != null || stops.isEmpty()) return
-        val root = a.findViewById<FrameLayout>(android.R.id.content)
         val shade = Shade(a)
         val bubble = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
@@ -161,6 +165,7 @@ object Tour {
                     acts.addView(a.inkPill(if (last) (if (stops.size > 1) "Done ✓" else "Got it") else "Next", true) {
                         if (last) end() else show(n + 1)
                     }, lin(WRAP, WRAP))
+                    s.extra?.let { (label, go) -> bubble.addView(a.textBtn("$label →") { end(); go() }, lin(MATCH, WRAP).apply { topMargin = a.dpi(8) }) }
                     bubble.addView(acts, lin(MATCH, WRAP).apply { topMargin = a.dpi(12) })
                     // below the light if it fits, otherwise above it
                     bubble.measure(View.MeasureSpec.makeMeasureSpec(layer.width - a.dpi(36), View.MeasureSpec.EXACTLY),

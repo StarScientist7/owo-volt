@@ -27,6 +27,7 @@ class VoltService : Service() {
         out.recheckMs?.let { h.removeCallbacks(decide); h.postDelayed(decide, it) }
     }
 
+    private var wLevel = -2; private var wPlug: Boolean? = null
     private val rx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
@@ -37,6 +38,8 @@ class VoltService : Service() {
                     if ((i.action == Intent.ACTION_POWER_DISCONNECTED || (lastPlugged == true && !plugged))) theft.onUnplugged()
                     if (i.action != Intent.ACTION_POWER_DISCONNECTED) lastPlugged = plugged else lastPlugged = false
                     run(Brain.tick(c))
+                    val lv = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                    if (lv != wLevel || plugged != wPlug) { wLevel = lv; wPlug = plugged; Widgets.refresh(c) }   // widgets follow level/plug changes
                 }
             }
         }

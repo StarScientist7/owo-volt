@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w_gauge_widget_desc">Battery level on a dial</string>
+    <string name="w_mains_widget_desc">Is the power on, and the last cut</string>
+    <string name="w_cuts_widget_desc">This week\'s power cuts</string>
+</resources>

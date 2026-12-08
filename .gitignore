@@ -12,3 +12,6 @@ app/build/
 *.keystore
 keystore.properties
 tools/.voice-raw/
+# python caches
+__pycache__/
+*.pyc

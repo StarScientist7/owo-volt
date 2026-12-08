@@ -178,6 +178,7 @@ class MainActivity : Activity() {
     private lateinit var owo: Owo
     private lateinit var scroll: ScrollView
     private lateinit var aboutView: TextView
+    private lateinit var shareView: View
     private lateinit var meterBox: FrameLayout
     private lateinit var controls: View
     private lateinit var cutsBox: View
@@ -192,6 +193,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        wasWelcomed = getSharedPreferences("tour", MODE_PRIVATE).getBoolean("welcomed", false)
         Fonts.load(this)
         panelWindow()
         val frame = FrameLayout(this)
@@ -215,6 +217,11 @@ class MainActivity : Activity() {
         title = label("OWO VOLT", 22f, Pal.ink, Fonts.bold).apply { letterSpacing = 0.16f }
         top.addView(title, lin(WRAP, WRAP).apply { leftMargin = dpi(8) })
         top.addView(View(this), lin(0, 1, 1f))
+        shareView = ShareGlyph(this, Pal.muted, 1.4f).apply {
+            contentDescription = "Share ${ShareApp.NAME} with a friend"
+            background = ripple(shape(0, dp(6f), dpi(1), Pal.line), dp(6f)); setOnClickListener { v -> (v as ShareGlyph).fly(); v.postDelayed({ shareSheet() }, 380) }
+        }
+        top.addView(shareView, lin(dpi(34), dpi(34)).apply { rightMargin = dpi(8) })
         aboutView = label("i", 15f, Pal.muted, Fonts.bold).apply {
             gravity = Gravity.CENTER; contentDescription = "About"
             background = ripple(shape(0, dp(6f), dpi(1), Pal.line), dp(6f))
@@ -253,7 +260,7 @@ class MainActivity : Activity() {
         owo.scene(
             floors = {
                 val t = textBox(title); val m = inStage(mm)
-                val fl = mutableListOf(RectF(t.right + dp(14f), 0f, inStage(aboutView).left - dp(6f), t.top + title.baseline + dp(3f)))   // beside "OWO VOLT"
+                val fl = mutableListOf(RectF(t.right + dp(14f), 0f, inStage(shareView).left - dp(6f), t.top + title.baseline + dp(3f)))   // beside "OWO VOLT"
                 if (banner.visibility != View.VISIBLE) fl += RectF(m.left + dp(4f), 0f, m.right - dp(4f), m.top + dp(1f))   // the dial's top rim (not under a banner)
                 fl
             },
@@ -410,7 +417,14 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        Updater.resume(this); Love.resume(this)
+        Updater.resume(this); Love.onReply = { replySheet(it) }; Love.resume(this)
+        if (Crash.unseen(this)) owo.post { if (!isFinishing) crashSheet() }
+        else { val nf = Love.newFriends(this)
+            if (nf > 0) owo.post { if (!isFinishing) cheerSheet() }
+            else if (wasWelcomed && Love.shouldAskInvite(this)) owo.post { if (!isFinishing) inviteAskSheet() }
+            else if (wasWelcomed && Brag.due(this) != null) Brag.due(this)?.let { m -> owo.post { if (!isFinishing) bragSheet(m) } }
+            else if (wasWelcomed && !WhatsNew.shownNow && TipJar.due(this)) owo.post { if (!isFinishing) tipSheet() }
+        }
         Updater.check(this, "owo-volt", false) { r -> updStrip(); r?.let { offerUpdate(it) } }
         owoTest(intent)
         lastTouch = System.currentTimeMillis(); factsThisVisit = 0; owo.removeCallbacks(idle); owo.postDelayed(idle, 5_000)
@@ -435,7 +449,7 @@ class MainActivity : Activity() {
         if (BuildConfig.DEBUG) banner.visibility = View.GONE        // the OWO test copy has no keep-alive by design
     }
 
-    override fun onPause() { owo.removeCallbacks(idle); Love.pause(this); try { unregisterReceiver(batt) } catch (_: Exception) {}; tickH.removeCallbacksAndMessages(null); super.onPause() }
+    override fun onPause() { owo.removeCallbacks(idle); Love.onReply = null; Love.pause(this); try { unregisterReceiver(batt) } catch (_: Exception) {}; tickH.removeCallbacksAndMessages(null); Widgets.refresh(this); super.onPause() }
 
     private fun show(b: Volt.Batt?) {
         b ?: return
@@ -586,10 +600,217 @@ class MainActivity : Activity() {
         "OWO Volt", "Battery & mains monitor",
         "Tells you when to unplug, times every power cut you confirm, and guards your phone while it charges in public.",
         listOf("VOICE" to "Ava, a Microsoft neural voice (pre-recorded with edge-tts). Not affiliated with Microsoft."),
-        "StarScientist7/owo-volt", onUpdate = { checkUpdates() }, onSupport = { supportSheet() }, onTour = { tour() })
+        "StarScientist7/owo-volt", onUpdate = { checkUpdates() }, onSupport = { supportSheet() }, onBackup = { backupSheet() }, onTour = { tour() })
+
+    /** "Tell OWO what you think": anonymous, straight to STAR's inbox (kept and sent later when offline) */
+    private fun feedbackCard(box: LinearLayout, dlg: android.app.Dialog) {
+        box.addView(caps("Tell OWO what you think", Pal.amber).apply { textSize = 12f })
+        fun field(h: String, lines: Int) = android.widget.EditText(this).apply {
+            hint = h; setHintTextColor(alpha(Pal.muted, 0.85f)); setTextColor(Pal.ink); textSize = 15f; typeface = Fonts.main
+            background = shape(alpha(Pal.ink, 0.06f), dp(6f), dpi(1), alpha(Pal.ink, 0.14f))
+            setPadding(dpi(14), dpi(12), dpi(14), dpi(12)); gravity = Gravity.TOP or Gravity.START
+            if (lines == 1) isSingleLine = true else minLines = lines
+            filters = arrayOf(android.text.InputFilter.LengthFilter(if (lines == 1) 120 else 1000))
+        }
+        val msg = field("An idea, a bug, a kind word…", 3)
+        val reach = field("How can STAR reach you? (optional)", 1)
+        box.addView(msg, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+        box.addView(reach, lin(MATCH, WRAP).apply { topMargin = dpi(8) })
+        val note = label("Anonymous, unless you add a way to reach you.", 12.5f, Pal.muted).apply { gravity = Gravity.CENTER }
+        var busy = false
+        box.addView(key("Send to OWO", Key.AMBER) {
+            val m = msg.text.toString().trim()
+            if (m.length < 2) { msg.requestFocus(); note.text = "Write a few words first." }
+            else if (!busy) {
+                busy = true; note.text = "Sending…"
+                Love.feedback(this, m, reach.text.toString()) { ok ->
+                    busy = false; dlg.dismiss(); owo.react("full")
+                    owoSay(if (ok) "thank you! STAR will read this ♥" else "got it! it's saved and will reach STAR soon ♥", true)
+                }
+            }
+        }, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+        box.addView(note, lin(MATCH, WRAP).apply { topMargin = dpi(8) })
+        box.addView(android.view.View(this).apply { setBackgroundColor(alpha(Pal.ink, 0.12f)) }, lin(MATCH, dpi(1)).apply { topMargin = dpi(20); bottomMargin = dpi(18) })
+    }
+
+    private val REQ_BACKUP = 4401
+    private val REQ_RESTORE = 4402
+    // ---- back up & restore (a .owo file the user keeps wherever they like) ----
+    private fun backupSheet() {
+        val (dlg, box) = openSheet()
+        box.addView(caps("Back up & restore", Pal.amber).apply { textSize = 12f })
+        box.addView(label("One small file with " + Backup.WHAT + ". Keep it somewhere safe (Downloads, Google Drive…) and restore it on a new phone.",
+            14f, Pal.muted, Fonts.main).apply { setLineSpacing(0f, 1.25f) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        box.addView(key("Back up now", Key.AMBER) { dlg.dismiss()
+            try { startActivityForResult(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                .setType("application/octet-stream").putExtra(android.content.Intent.EXTRA_TITLE, Backup.fileName()), REQ_BACKUP) }
+            catch (_: Exception) { toastIt("This phone has no file picker") } }, lin(MATCH, WRAP).apply { topMargin = dpi(20) })
+        box.addView(key("Restore from a file") { dlg.dismiss()
+            try { startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                .setType("*/*"), REQ_RESTORE) }
+            catch (_: Exception) { toastIt("This phone has no file picker") } }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        dlg.show()
+    }
+
+    private fun toastIt(t: String) = android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show()
+
+    @Deprecated("simple and enough here")
+    override fun onActivityResult(req: Int, res: Int, data: android.content.Intent?) {
+        super.onActivityResult(req, res, data)
+        val uri = data?.data
+        if (res != RESULT_OK || uri == null || (req != REQ_BACKUP && req != REQ_RESTORE)) return
+        if (req == REQ_BACKUP) {
+            val ok = try { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Backup.export(this).toByteArray()) }; true } catch (_: Exception) { false }
+            toastIt(if (ok) "Backed up ✓ Keep that file safe." else "Couldn't save there. Try another place?")
+            if (ok) owo.react("full")
+            return
+        }
+        val text = try { contentResolver.openInputStream(uri)!!.use { s -> s.readBytes().takeIf { it.size < 2_000_000 }?.toString(Charsets.UTF_8) } } catch (_: Exception) { null }
+        if (text == null) { toastIt("Couldn't read that file."); return }
+        val (dlg, box) = openSheet()
+        box.addView(caps("Back up & restore", Pal.amber).apply { textSize = 12f })
+        box.addView(label("This replaces " + Backup.WHAT + " on this phone with what's in the backup.", 14f, Pal.muted, Fonts.main).apply { setLineSpacing(0f, 1.25f) },
+            lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        box.addView(key("Restore it", Key.AMBER) { dlg.dismiss()
+            val err = try { Backup.restore(this, text) } catch (_: Exception) { "Something in that backup didn't fit." }
+            if (err != null) toastIt(err) else { toastIt("Restored ✓ Welcome back!"); recreate() } }, lin(MATCH, WRAP).apply { topMargin = dpi(20) })
+        box.addView(key("Cancel") { dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        dlg.show()
+    }
+
+    /** once after an update: what changed, in a short list */
+    private fun whatsNewSheet() {
+        val (dlg, box) = openSheet()
+        box.addView(caps("What's new ✨", Pal.amber).apply { textSize = 12f })
+        box.addView(label("You're on ${Updater.current(this)}. Here's what OWO has been up to:", 13.5f, Pal.muted, Fonts.main), lin(MATCH, WRAP).apply { topMargin = dpi(6) })
+        for ((t, l) in WhatsNew.ITEMS) {
+            box.addView(label(t, 15.5f, Pal.amber, Fonts.main).apply { paint.isFakeBoldText = true }, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+            box.addView(label(l, 14f, Pal.ink, Fonts.main).apply { setLineSpacing(0f, 1.25f) }, lin(MATCH, WRAP).apply { topMargin = dpi(2) })
+        }
+        box.addView(key("Got it, OWO", Key.AMBER) { dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(22) })
+        dlg.show(); owo.react("full")
+    }
+
+    /** a reply from STAR to this phone's feedback (shown once) */
+    /** the app crashed last time: say sorry once, and offer to tell STAR what happened */
+    /** Share: send the app itself (offline, no data for the friend) or just a link */
+    private var wasWelcomed = false     // true from the second launch on: never ask for a code on top of the welcome
+
+    private fun shareSheet() {
+        val (dlg, box) = openSheet()
+        box.addView(caps("Share OWO Volt", Pal.amber).apply { textSize = 12f })
+        Love.myCode(this)?.let { code ->
+            val n = Love.brought(this)
+            box.addView(label(if (n > 0) "Your invite code: $code · you've brought $n friend${if (n == 1) "" else "s"} 🏆" else "Your invite code: $code. Friends type it once and you get the credit 🏆",
+                14f, Pal.ink, Fonts.main).apply { setLineSpacing(0f, 1.25f) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        }
+        box.addView(key("Send the app itself", Key.AMBER) { dlg.dismiss(); if (!ShareApp.sendApk(this)) ShareApp.send(this) }, lin(MATCH, WRAP).apply { topMargin = dpi(20) })
+        box.addView(label(ShareApp.offlineLine(this), 14f, Pal.muted, Fonts.main).apply { setLineSpacing(0f, 1.25f) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        box.addView(label("Send a link instead", 15f, Pal.ink, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(16), 0, dpi(6)); setOnClickListener { dlg.dismiss(); ShareApp.send(this@MainActivity) } }, lin(MATCH, WRAP))
+        box.addView(label("Not now", 15f, Pal.muted, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(10), 0, dpi(6)); setOnClickListener { dlg.dismiss() } }, lin(MATCH, WRAP))
+        dlg.show()
+    }
+
+    /** asked once, on a new install's second launch: who sent you OWO? (credits the friend's code) */
+    private fun inviteAskSheet() {
+        Love.askedInvite(this)
+        val (dlg, box) = openSheet()
+        box.addView(caps("Did a friend send you OWO?", Pal.amber).apply { textSize = 12f })
+        box.addView(label("Type their invite code. They get a trophy, you get OWO's eternal gratitude.", 15f, Pal.ink, Fonts.main).apply { setLineSpacing(0f, 1.3f) },
+            lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+        val code = android.widget.EditText(this).apply {
+            hint = "Their code, like K7F2X"; setHintTextColor(alpha(Pal.muted, 0.85f)); setTextColor(Pal.ink); textSize = 17f; typeface = Fonts.main
+            background = shape(alpha(Pal.ink, 0.06f), dp(6f), dpi(1), alpha(Pal.ink, 0.14f)); setPadding(dpi(14), dpi(12), dpi(14), dpi(12))
+            isSingleLine = true; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf(android.text.InputFilter.LengthFilter(8), android.text.InputFilter.AllCaps()); letterSpacing = 0.12f
+        }
+        box.addView(code, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+        val why = label("", 13.5f, Pal.muted, Fonts.main).apply { visibility = View.GONE }
+        box.addView(why, lin(MATCH, WRAP).apply { topMargin = dpi(8) })
+        var busy = false
+        box.addView(key("Thank my friend", Key.AMBER) {
+            if (busy) return@key
+            busy = true; why.visibility = View.GONE
+            Love.redeem(this, code.text.toString()) { r ->
+                busy = false
+                if (r == null) { dlg.dismiss(); android.widget.Toast.makeText(this, "Done! Your friend just got a trophy 🏆", android.widget.Toast.LENGTH_LONG).show() }
+                else { why.text = r; why.visibility = View.VISIBLE }
+            }
+        }, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+        box.addView(label("No, I found it myself", 15f, Pal.muted, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(14), 0, dpi(6)); setOnClickListener { dlg.dismiss() } }, lin(MATCH, WRAP))
+        dlg.show()
+    }
+
+    /** a milestone reached: a square card for socials (each milestone offered once) */
+    private fun bragSheet(n: Int) {
+        val bmp = Brag.card(this, n)
+        val (dlg, box) = openSheet()
+        box.addView(caps("Show it off? ⚡", Pal.amber).apply { textSize = 12f })
+        box.addView(label("A card for your socials. Your friends see you beat the dark, OWO gets a tiny ad. Everyone wins.", 14.5f, Pal.muted, Fonts.main).apply { setLineSpacing(0f, 1.25f) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        val pic = android.widget.ImageView(this).apply {
+            setImageBitmap(bmp); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            clipToOutline = true; outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(14f)) }
+            }
+        }
+        box.addView(pic, lin(dpi(270), dpi(270)).apply { topMargin = dpi(16); gravity = Gravity.CENTER_HORIZONTAL })
+        box.addView(key("Share it", Key.AMBER) { Brag.answered(this, n); dlg.dismiss(); Brag.share(this, bmp) }, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
+        box.addView(label("Not now", 15f, Pal.muted, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(14), 0, dpi(6)); setOnClickListener { Brag.answered(this@MainActivity, n); dlg.dismiss() } }, lin(MATCH, WRAP))
+        dlg.setOnCancelListener { Brag.answered(this, n) }
+        dlg.show()
+    }
+
+    /** a friend used this phone's code: celebrate once, nudge another share */
+    private fun cheerSheet() {
+        val n = Love.brought(this)
+        val (dlg, box) = openSheet()
+        box.addView(caps("You brought a friend! 🏆", Pal.amber).apply { textSize = 12f })
+        box.addView(label(if (n == 1) "Someone joined OWO with your invite code. OWO is proud of you." else "$n friends have joined OWO with your code. OWO is considering naming a sandwich after you.",
+            16f, Pal.ink, Fonts.main).apply { setLineSpacing(0f, 1.3f) }, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+        box.addView(key("Send it to one more", Key.AMBER) { dlg.dismiss(); shareSheet() }, lin(MATCH, WRAP).apply { topMargin = dpi(20) })
+        box.addView(label("Nice", 15f, Pal.muted, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(14), 0, dpi(6)); setOnClickListener { dlg.dismiss() } }, lin(MATCH, WRAP))
+        dlg.show()
+    }
+
+    private fun crashSheet() {
+        val (dlg, box) = openSheet()
+        box.addView(caps("Oops, OWO tripped 🙈", Pal.amber).apply { textSize = 12f })
+        box.addView(label("OWO tripped over a cable and the app closed. Sorry! A short note about what broke (nothing personal) is on its way to STAR, so the fix comes in the next update.", 16f, Pal.ink, Fonts.main).apply { setLineSpacing(0f, 1.3f) },
+            lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+        box.addView(label("Remember what you tapped just before? Telling STAR gets it fixed twice as fast. (Fixing speed not scientifically measured.)", 14f, Pal.muted, Fonts.main).apply { setLineSpacing(0f, 1.25f) },
+            lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        box.addView(key("Tell STAR what happened", Key.AMBER) { dlg.dismiss(); supportSheet() }, lin(MATCH, WRAP).apply { topMargin = dpi(20) })
+        box.addView(label("Not now", 15f, Pal.muted, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(14), 0, dpi(6)); setOnClickListener { dlg.dismiss() } }, lin(MATCH, WRAP))
+        dlg.show()
+    }
+
+    private fun replySheet(r: Love.Reply) {
+        val (dlg, box) = openSheet()
+        box.addView(caps("STAR replied ♥", Pal.amber).apply { textSize = 12f })
+        if (r.quote.isNotBlank()) box.addView(label("You wrote: “${r.quote}”", 13.5f, Pal.muted, Fonts.main).apply { setLineSpacing(0f, 1.25f) },
+            lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+        box.addView(label(r.message, 16.5f, Pal.ink, Fonts.main).apply { setLineSpacing(0f, 1.3f); setTextIsSelectable(true) },
+            lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+        box.addView(key("Thanks, OWO", Key.AMBER) { dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(20) })
+        dlg.show(); owo.react("full")
+    }
+
+    /** right after a happy moment: a tip (or, where tipping can't work, a friend share). Once a month at most. */
+    private fun tipSheet() {
+        val (dlg, box) = openSheet()
+        val tip = TipJar.canTip(this)
+        box.addView(caps("OWO did good today? ⚡", Pal.amber).apply { textSize = 12f })
+        box.addView(label(TipJar.line(this), 14.5f, Pal.muted, Fonts.main).apply { setLineSpacing(0f, 1.25f) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        val go: () -> Unit = if (tip) ({ supportSheet() }) else ({ shareSheet() })
+        box.addView(key(if (tip) "Tip STAR ☕" else "Tell a friend", Key.AMBER) { TipJar.answered(this, true); dlg.dismiss(); go() }, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
+        box.addView(label("Maybe later", 15f, Pal.muted, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(14), 0, dpi(6)); setOnClickListener { TipJar.answered(this@MainActivity, false); dlg.dismiss() } }, lin(MATCH, WRAP))
+        dlg.setOnCancelListener { TipJar.answered(this, false) }
+        dlg.show()
+    }
 
     private fun supportSheet() {
         val (dlg, box) = openSheet()
+        feedbackCard(box, dlg)
         box.addView(caps("Support OWO", Pal.amber).apply { textSize = 12f })
         box.addView(label(Support.NOTE, 14f, alpha(Pal.ink, 0.85f)).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.3f) },
             lin(MATCH, WRAP).apply { topMargin = dpi(12) })
@@ -722,7 +943,8 @@ class MainActivity : Activity() {
     private fun welcomeOrTip() {
         if (welcomedNow || isFinishing) return
         welcomedNow = true
-        if (!Tour.welcomed(this)) { Tour.welcome(this, "OWO Volt") { tour() }; return }
+        if (!Tour.welcomed(this)) { WhatsNew.mark(this); Tour.welcome(this, "OWO Volt") { tour() }; return }
+        if (WhatsNew.due(this)) { whatsNewSheet(); return }
         val t = Tour.pickTip(this, tips()) ?: return
         tipSlot.addView(Tour.tipCard(this, scroll, t), FrameLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dpi(14) })
     }
@@ -731,7 +953,8 @@ class MainActivity : Activity() {
     private fun stControls() = Stop("controls", "Move the red mark with − and +, and switch Ava's voice and the low-battery warnings on or off.", { listOf(controls) })
     private fun stGuard() = Stop("charger guard", "Charging in public? Arm it. If someone pulls the charger while the phone is locked, a siren sounds and the front camera films them.", { listOf(theftCard) })
     private fun stCuts() = Stop("outage log", "Every unplug asks: was that a power cut? Confirmed cuts are timed and kept here.", { listOf(cutsBox) })
-    private fun stAbout() = Stop("the  i  button", "Updates, Support OWO, and this tour again.", { listOf(aboutView) })
+    private fun stAbout() = Stop("share and  i ", "The paper plane shares OWO Volt with a friend. The  i  holds updates, Support OWO, and this tour again.", { listOf(shareView, aboutView) },
+        extra = "Show me the About page" to { Tour.aboutNext = true; about() })
     private fun tourStops() = listOf(stDial(), stControls(), stGuard(), stCuts(), stAbout())
     private fun tour() { scroll.smoothScrollTo(0, 0); Tour.run(this, scroll, tourStops()) }
 
@@ -739,7 +962,7 @@ class MainActivity : Activity() {
     private val site = "https://starscientist7.github.io/owo/"
     /** OWO recommends his siblings, but only the apps this phone doesn't already have */
     private fun promos() = listOf(
-        Triple("com.owo.tik", "promo_tik", "My friend OWO TIK saves videos and songs from TikTok and YouTube, and shows the data cost first."),
+        Triple("com.owo.tik", "promo_tik", "My friend OWO TIK saves videos, songs and pictures from a link in almost any app, in the best quality, and shows the data cost first."),
         Triple("com.owo.buzz", "promo_buzz", "OWO Buzz is an alarm that only vibrates: it wakes you without waking the whole room."),
         Triple("com.owo.planner", "promo_planner", "OWO Planner turns big goals into small steps, with streaks and keepsakes to earn."),
         Triple("com.owo.sentinel", "promo_sentinel", "If a thief swaps your SIM, OWO Sentinel quietly texts you where your phone is."),

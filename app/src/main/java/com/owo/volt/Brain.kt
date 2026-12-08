@@ -27,8 +27,6 @@ import java.util.Locale
 object Brain {
     private const val POLL_MS = 60_000L
     const val ASK_MS = 5 * 60_000L      // no answer in 5 minutes = decided automatically
-    const val DECIDE_MS = 20_000L      // wait this long after the charger drops (HiOS charging animation lasts ~10 s)
-    private const val IN_USE_MS = 3_000L
 
     /** screen on/off and unlock, recorded by the service (the poll process reads them from the file) */
     fun screen(c: Context, action: String) {
@@ -67,7 +65,7 @@ object Brain {
             j.optLong("askAt"), j.optBoolean("askAlarm"))
     } catch (_: Exception) { State() }
 
-    private fun save(f: File, s: State) = f.writeText(JSONObject().apply {
+    private fun save(f: File, s: State) = Volt.writeAtomic(f, JSONObject().apply {
         s.plugged?.let { put("plugged", it) }; put("alarmed", s.alarmed); put("alarmCount", s.alarmCount)
         put("lastAlarm", s.lastAlarm); put("lowDone", s.lowDone); put("hotDone", s.hotDone)
         put("unpluggedAt", s.unpluggedAt); put("askedCut", s.askedCut); put("lastNote", s.lastNote)
@@ -82,6 +80,9 @@ object Brain {
         val notes = mutableListOf<() -> Unit>() }
 
     /** Look at the battery right now and react. Safe to call from both processes, any number of times. */
+    /** a copy of the state, for the widgets */
+    fun peek(c: Context): State = locked(c) { it.copy() }
+
     fun tick(c: Context): Out {
         val out = Out()
         val b = Volt.read(c, c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))) ?: return out

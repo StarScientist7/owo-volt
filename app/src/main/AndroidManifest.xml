@@ -27,7 +27,7 @@
         <package android:name="com.owo.sentinel" />
     </queries>
 
-    <application
+    <application android:name=".OwoApp"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
@@ -73,5 +73,22 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
+        <service android:name=".LoveJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".GaugeWidget" android:exported="false" android:label="Battery gauge">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_gauge_widget" />
+        </receiver>
+        <receiver android:name=".MainsWidget" android:exported="false" android:label="Mains power">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_mains_widget" />
+        </receiver>
+        <receiver android:name=".CutsWidget" android:exported="false" android:label="Power-cut log">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_cuts_widget" />
+        </receiver>
+            <!-- Share > Send the app itself: serves the copied APK to the app the user picks -->
+        <provider android:name=".ApkProvider" android:authorities="${applicationId}.apkshare"
+            android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

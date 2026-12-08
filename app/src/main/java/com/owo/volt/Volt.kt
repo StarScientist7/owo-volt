@@ -11,6 +11,13 @@ import java.util.Locale
 
 /** Settings, battery reading and the power-cut log. */
 object Volt {
+    /** write to a temp file, flush to disk, then rename over the old one: a crash leaves the old or the new file, never half */
+    fun writeAtomic(f: File, text: String) {
+        val tmp = File(f.parentFile, "${f.name}.${android.os.Process.myPid()}.tmp")
+        java.io.FileOutputStream(tmp).use { it.write(text.toByteArray()); it.fd.sync() }
+        if (!tmp.renameTo(f)) { tmp.delete(); throw java.io.IOException("couldn't save ${f.name}") }
+    }
+
     private fun p(c: Context) = c.getSharedPreferences("volt", Context.MODE_PRIVATE)
 
     fun target(c: Context) = p(c).getInt("target", 100)            // unplug alarm level
@@ -48,11 +55,12 @@ object Volt {
 
     private fun logFile(c: Context) = File(c.filesDir, "outages.tsv")
     fun cuts(c: Context): List<Cut> = logFile(c).takeIf { it.exists() }?.readLines()?.mapNotNull { l ->
-        l.split('\t').takeIf { it.size >= 3 }?.let { Cut(it[0].toLong(), it[1].toLong(), it[2]) } }.orEmpty()
-    fun addCut(c: Context, start: Long, end: Long, how: String) { logFile(c).appendText("$start\t$end\t$how\n"); Love.saved(c) }
+        l.split('\t').takeIf { it.size >= 3 }?.let { val s = it[0].toLongOrNull(); val e = it[1].toLongOrNull()
+            if (s != null && e != null) Cut(s, e, it[2]) else null } }.orEmpty()   // a half-written line is skipped, not a crash
+    fun addCut(c: Context, start: Long, end: Long, how: String) { logFile(c).appendText("$start\t$end\t$how\n"); Love.saved(c); TipJar.happy(c) }
     fun removeCut(c: Context, start: Long) {
         val f = logFile(c); if (!f.exists()) return
-        f.writeText(f.readLines().filterNot { it.startsWith("$start\t") }.joinToString("") { "$it\n" })
+        writeAtomic(f, f.readLines().filterNot { it.startsWith("$start\t") }.joinToString("") { "$it\n" })
     }
 
     /** power is off right now since this time (0 = power is on). A file, not prefs: several processes share it. */
@@ -60,7 +68,7 @@ object Volt {
     private fun cutLine(c: Context) = try { cutFile(c).readText().trim().split('\t') } catch (_: Exception) { emptyList() }
     fun cutStart(c: Context) = cutLine(c).getOrNull(0)?.toLongOrNull() ?: 0L
     fun cutHow(c: Context) = cutLine(c).getOrNull(1) ?: "auto"
-    fun setCut(c: Context, start: Long, how: String = "auto") = cutFile(c).writeText(if (start > 0) "$start\t$how" else "")
+    fun setCut(c: Context, start: Long, how: String = "auto") = writeAtomic(cutFile(c), if (start > 0) "$start\t$how" else "")
 
     fun weekStart(): Long = Calendar.getInstance().apply {
         set(Calendar.DAY_OF_WEEK, firstDayOfWeek); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
