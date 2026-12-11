@@ -26,24 +26,29 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.roundToInt
 
+/** VOLT's perk for the Gold Crown (20 friends): a neon instrument panel and a gold hard hat for OWO */
+object Perk { var on = false }
+
+/** the graphite panel; crown holders get the neon one */
 object Pal {
-    const val bg = 0xFF0D0E10.toInt()
-    const val panel = 0xFF16181B.toInt()
-    const val face = 0xFF121417.toInt()
-    const val line = 0xFF2A2E33.toInt()
-    const val screw = 0xFF3A3F46.toInt()
-    const val ink = 0xFFE9E5DA.toInt()
-    const val muted = 0xFF7E838A.toInt()
-    const val amber = 0xFFF2A541.toInt()
-    const val red = 0xFFE5484D.toInt()
-    const val green = 0xFF4CB86B.toInt()
-    const val onAmber = 0xFF15110A.toInt()
+    val bg get() = (if (Perk.on) 0xFF05070D else 0xFF0D0E10).toInt()
+    val panel get() = (if (Perk.on) 0xFF0C1120 else 0xFF16181B).toInt()
+    val face get() = (if (Perk.on) 0xFF080C18 else 0xFF121417).toInt()
+    val line get() = (if (Perk.on) 0xFF1C2A4A else 0xFF2A2E33).toInt()
+    val screw get() = (if (Perk.on) 0xFF2C3A5C else 0xFF3A3F46).toInt()
+    val ink get() = (if (Perk.on) 0xFFE4F2FF else 0xFFE9E5DA).toInt()
+    val muted get() = (if (Perk.on) 0xFF7C8CAB else 0xFF7E838A).toInt()
+    val amber get() = (if (Perk.on) 0xFF2FE3FF else 0xFFF2A541).toInt()
+    val red get() = (if (Perk.on) 0xFFFF4F8B else 0xFFE5484D).toInt()
+    val green get() = (if (Perk.on) 0xFF3BFF8F else 0xFF4CB86B).toInt()
+    val onAmber get() = (if (Perk.on) 0xFF031018 else 0xFF15110A).toInt()
 }
 
 object Fonts {
     lateinit var main: Typeface; lateinit var bold: Typeface
     lateinit var mono: Typeface; lateinit var monoBold: Typeface
     fun load(ctx: Context) {
+        Perk.on = Love.friends(ctx) >= 20     // every screen and widget loads the fonts first
         if (::main.isInitialized) return
         main = Typeface.createFromAsset(ctx.assets, "fonts/b612.ttf")
         bold = Typeface.createFromAsset(ctx.assets, "fonts/b612-bold.ttf")

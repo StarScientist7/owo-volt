@@ -519,9 +519,18 @@ class Owo(c: Context, private val portrait: Boolean = false) : View(c) {
     private fun drawHat(c: Canvas, cx: Float, cy: Float, fx: Float, r: Float, napping: Boolean) {
         val top = cy - r * 1.12f
         p.style = Paint.Style.FILL; p.color = Pal.amber
+        if (Perk.on) p.shader = android.graphics.LinearGradient(cx - r, top, cx + r, cy - r * 0.4f, intArrayOf(0xFFFFF4B8.toInt(), 0xFFF5C842.toInt(), 0xFFC8921A.toInt(), 0xFFFFE07A.toInt()), null, Shader.TileMode.CLAMP)   // Gold Crown: a polished gold hard hat
         rr.set(cx - r * 0.98f, top, cx + r * 0.98f, cy - r * 0.05f); c.drawArc(rr, 180f, 180f, true, p)
         rr.set(cx - r * 1.18f, cy - r * 0.6f, cx + r * 1.18f, cy - r * 0.44f); c.drawRoundRect(rr, d(2f), d(2f), p)   // brim
-        p.color = 0xFFD98E2F.toInt(); c.drawRect(cx - r * 0.08f, top + d(1f), cx + r * 0.08f, cy - r * 0.62f, p)       // ridge
+        p.shader = null
+        p.color = if (Perk.on) 0xFFB8860B.toInt() else 0xFFD98E2F.toInt(); c.drawRect(cx - r * 0.08f, top + d(1f), cx + r * 0.08f, cy - r * 0.62f, p)       // ridge
+        if (Perk.on) {      // shine and a twinkle
+            p.color = 0xB3FFFFFF.toInt(); rr.set(cx - r * 0.72f, top + r * 0.16f, cx - r * 0.3f, top + r * 0.36f); c.drawOval(rr, p)
+            val tw = 0.6f + 0.4f * sin(clock * 3f); val sx = cx + r * 0.62f; val sy = top + r * 0.12f; val sr = r * 0.22f * tw
+            path.reset(); path.moveTo(sx, sy - sr); path.lineTo(sx + sr * 0.25f, sy); path.lineTo(sx, sy + sr); path.lineTo(sx - sr * 0.25f, sy); path.close()
+            path.moveTo(sx - sr, sy); path.lineTo(sx, sy - sr * 0.25f); path.lineTo(sx + sr, sy); path.lineTo(sx, sy + sr * 0.25f); path.close()
+            p.color = 0xFFFFFBE6.toInt(); c.drawPath(path, p)
+        }
         val lx = fx + face * r * 0.05f; val ly = cy - r * 0.82f
         p.color = 0xFF2A2E33.toInt(); c.drawCircle(lx, ly, r * 0.2f, p)
         val lit = !napping && (guard || cut || (act == "meter" && actReady))

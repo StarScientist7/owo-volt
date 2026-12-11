@@ -13,7 +13,7 @@ import java.util.Locale
 /** Volt's widgets: instrument panels with corner screws, mono caps, amber needle. */
 /** an instrument backlight in the battery scale (red, amber, green) rising into the space below [end] */
 private fun Canvas.backlight(w: Float, h: Float, end: Float) {
-    glow(w, h, h - 2f, end + 8f, intArrayOf(Pal.red, Pal.amber, Pal.green), 10f, 0x5C)
+    glow(w, h, h - 2f, end + 8f, (if (Perk.on) intArrayOf(0xFFB8860B.toInt(), 0xFFFFE08A.toInt(), 0xFFB8860B.toInt()) else intArrayOf(Pal.red, Pal.amber, Pal.green)), 10f, 0x5C)
     for ((x, y) in listOf(9f to h - 9f, w - 9f to h - 9f)) dot(x, y, 2.2f, Pal.screw)
 }
 private fun Canvas.panel(w: Float, h: Float) {

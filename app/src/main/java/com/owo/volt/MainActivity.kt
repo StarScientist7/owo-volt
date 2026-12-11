@@ -420,7 +420,9 @@ class MainActivity : Activity() {
         Updater.resume(this); Love.onReply = { replySheet(it) }; Love.resume(this)
         if (Crash.unseen(this)) owo.post { if (!isFinishing) crashSheet() }
         else { val nf = Love.newFriends(this)
-            if (nf > 0) owo.post { if (!isFinishing) cheerSheet() }
+            val ks = if (wasWelcomed) Love.newKeepsake(this) else 0     // never on top of the welcome tour
+            if (ks > 0) owo.post { if (!isFinishing) keepsakeSheet(ks) }
+            else if (nf > 0) owo.post { if (!isFinishing) cheerSheet() }
             else if (wasWelcomed && Love.shouldAskInvite(this)) owo.post { if (!isFinishing) inviteAskSheet() }
             else if (wasWelcomed && Brag.due(this) != null) Brag.due(this)?.let { m -> owo.post { if (!isFinishing) bragSheet(m) } }
             else if (wasWelcomed && !WhatsNew.shownNow && TipJar.due(this)) owo.post { if (!isFinishing) tipSheet() }
@@ -709,6 +711,7 @@ class MainActivity : Activity() {
     private var wasWelcomed = false     // true from the second launch on: never ask for a code on top of the welcome
 
     private fun shareSheet() {
+        Tour.used(this, "keepsakes")
         val (dlg, box) = openSheet()
         box.addView(caps("Share OWO Volt", Pal.amber).apply { textSize = 12f })
         Love.myCode(this)?.let { code ->
@@ -716,6 +719,13 @@ class MainActivity : Activity() {
             box.addView(label(if (n > 0) "Your invite code: $code · you've brought $n friend${if (n == 1) "" else "s"} 🏆" else "Your invite code: $code. Friends type it once and you get the credit 🏆",
                 14f, Pal.ink, Fonts.main).apply { setLineSpacing(0f, 1.25f) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
         }
+        box.addView(android.widget.LinearLayout(this).apply { gravity = Gravity.CENTER
+            for ((t, art, need) in listOf(Triple("Silver Pin", R.drawable.keepsake_pin, 5), Triple("Gold Crown", R.drawable.keepsake_crown, 20))) { val got = Love.friends(this@MainActivity) >= need
+                addView(android.widget.ImageView(this@MainActivity).apply { setImageResource(art); alpha = if (got) 1f else 0.35f; if (!got) colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) }) }, android.widget.LinearLayout.LayoutParams(dpi(30), dpi(30)).apply { marginStart = dpi(8) })
+                addView(label(t, 14f, Pal.ink, Fonts.main).apply { alpha = if (got) 1f else 0.35f; setPadding(dpi(6), 0, dpi(8), 0) }) }
+        }, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+        box.addView(label(Love.ladderLine(this), 13.5f, Pal.amber, Fonts.main).apply { gravity = Gravity.CENTER }, lin(MATCH, WRAP).apply { topMargin = dpi(6) })
+        if (Love.canThankFriend(this)) box.addView(label("Got a friend's code? Type it here ›", 14.5f, Pal.amber, Fonts.main).apply { setPadding(0, dpi(12), 0, dpi(2)); setOnClickListener { dlg.dismiss(); inviteAskSheet() } }, lin(MATCH, WRAP))
         box.addView(key("Send the app itself", Key.AMBER) { dlg.dismiss(); if (!ShareApp.sendApk(this)) ShareApp.send(this) }, lin(MATCH, WRAP).apply { topMargin = dpi(20) })
         box.addView(label(ShareApp.offlineLine(this), 14f, Pal.muted, Fonts.main).apply { setLineSpacing(0f, 1.25f) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
         box.addView(label("Send a link instead", 15f, Pal.ink, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(16), 0, dpi(6)); setOnClickListener { dlg.dismiss(); ShareApp.send(this@MainActivity) } }, lin(MATCH, WRAP))
@@ -781,6 +791,20 @@ class MainActivity : Activity() {
             16f, Pal.ink, Fonts.main).apply { setLineSpacing(0f, 1.3f) }, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
         box.addView(key("Send it to one more", Key.AMBER) { dlg.dismiss(); shareSheet() }, lin(MATCH, WRAP).apply { topMargin = dpi(20) })
         box.addView(label("Nice", 15f, Pal.muted, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(14), 0, dpi(6)); setOnClickListener { dlg.dismiss() } }, lin(MATCH, WRAP))
+        dlg.show()
+    }
+
+    /** a keepsake reached (5 friends = Silver Pin, 20 = Gold Crown): shown once, a proper moment */
+    private fun keepsakeSheet(tier: Int) {
+        val n = Love.friends(this)
+        val (dlg, box) = openSheet()
+        if (tier >= 20 && !Perk.on) dlg.setOnDismissListener { if (!isFinishing) recreate() }   // switch the neon on
+        box.addView(android.widget.ImageView(this).apply { setImageResource(if (tier >= 20) R.drawable.keepsake_crown else R.drawable.keepsake_pin); scaleX = .5f; scaleY = .5f; alpha = 0f; animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(150).setDuration(650).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start() }, lin(dpi(150), dpi(150)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        box.addView(caps(Love.keepsakeTitle(tier), Pal.amber).apply { textSize = 12f })
+        box.addView(label(Love.keepsakeLine(tier, n) + (if (tier >= 20) "\n\nPerk unlocked: the neon panel, and OWO gets a gold hard hat. Safety first, style a close second." else ""),
+            16f, Pal.ink, Fonts.main).apply { setLineSpacing(0f, 1.3f) }, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+        box.addView(key("Show it off", Key.AMBER) { dlg.dismiss(); if (!Brag.shareKeepsake(this, tier)) shareSheet() }, lin(MATCH, WRAP).apply { topMargin = dpi(20) })
+        box.addView(label("Wear it proudly", 15f, Pal.muted, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(14), 0, dpi(6)); setOnClickListener { dlg.dismiss() } }, lin(MATCH, WRAP))
         dlg.show()
     }
 
@@ -968,7 +992,8 @@ class MainActivity : Activity() {
     private fun stCuts() = Stop("outage log", "Every unplug asks: was that a power cut? Confirmed cuts are timed and kept here.", { listOf(cutsBox) })
     private fun stAbout() = Stop("share and  i ", "The paper plane shares OWO Volt with a friend. The  i  holds updates, Support OWO, and this tour again.", { listOf(shareView, aboutView) },
         extra = "Show me the About page" to { Tour.aboutNext = true; about() })
-    private fun tourStops() = listOf(stDial(), stControls(), stGuard(), stCuts(), stAbout())
+    private fun stKeep() = Stop("keepsakes", "Friends who type your invite code earn you keepsakes: 5 friends get you the Silver Pin, 20 get you the Gold Crown plus the neon panel. Your code and how close you are live under the paper plane.", { listOf(shareView) })
+    private fun tourStops() = listOf(stDial(), stControls(), stGuard(), stCuts(), stKeep(), stAbout())
     private fun tour() { scroll.smoothScrollTo(0, 0); Tour.run(this, scroll, tourStops()) }
 
     private fun has(pkg: String) = try { packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false }
@@ -983,7 +1008,8 @@ class MainActivity : Activity() {
 
     /** two Volt tips, then one OWO sibling, and so on */
     private fun tips(): List<Tip> {
-        val t = listOf(
+        val t = listOfNotNull(
+            if (Love.friends(this) >= 20) null else Tip("keepsakes", "Bring 5 friends with your invite code and you get the Silver Pin. Bring 20 for the Gold Crown and the neon panel. Bragging rights included.", stKeep()),
             Tip("target", "Set the red mark to 80% or 90%: Ava tells you to unplug before the battery sits at full for hours.", stControls()),
             Tip("guard", "Charging at a café or in class? Arm the charger guard before you look away.", stGuard()),
             Tip("cuts", "Logged a power cut by mistake? Tap it in the outage log to remove it.", stCuts()),
