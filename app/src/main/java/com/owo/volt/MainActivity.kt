@@ -851,13 +851,9 @@ class MainActivity : Activity() {
         box.addView(caps("Support OWO", Pal.amber).apply { textSize = 12f })
         box.addView(label(Support.NOTE, 14f, alpha(Pal.ink, 0.85f)).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.3f) },
             lin(MATCH, WRAP).apply { topMargin = dpi(12) })
-        val plate = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        module(plate, 16, alpha(Pal.amber, 0.6f))
-        plate.addView(caps(Support.NETWORK))
-        plate.addView(label(Support.NUMBER, 30f, Pal.amber, Fonts.monoBold), lin(WRAP, WRAP).apply { topMargin = dpi(4) })
-        box.addView(plate, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
-        box.addView(key("Send with MTN MoMo", Key.AMBER) { Support.dial(this) }, lin(MATCH, WRAP).apply { topMargin = dpi(16) })
-        box.addView(key("Copy number") { Support.copy(this) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        box.addView(label(Support.SOON, 14f, alpha(Pal.ink, 0.85f)).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.3f) },
+            lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+        box.addView(key("Tell a friend", Key.AMBER) { dlg.dismiss(); shareSheet() }, lin(MATCH, WRAP).apply { topMargin = dpi(16) })
         dlg.show()
     }
 

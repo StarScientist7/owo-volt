@@ -55,6 +55,7 @@ object Updater {
     /** done(release) on the main thread when the big sheet should show, else done(null).
      *  force = from "Check for updates" (ignores the 6 h limit and "Later"). The strip uses [available]. */
     fun check(c: Context, repo: String, force: Boolean, done: (Release?) -> Unit) {
+        if (BuildConfig.PLAY) { done(null); return }   // Play updates the app itself
         val p = prefs(c); val now = System.currentTimeMillis()
         val app = c.applicationContext
         if (!online(c) || (!force && now - p.getLong("last", 0) < EVERY_MS)) { done(sheetFor(app, force)); return }
@@ -71,6 +72,7 @@ object Updater {
 
     /** the newer release we know about (kept between opens, even offline), or null */
     fun available(c: Context): Release? {
+        if (BuildConfig.PLAY) return null
         val p = prefs(c); val v = p.getString("aVer", "") ?: ""
         if (v.isEmpty() || !newer(v, current(c))) { tidy(c); return null }
         return Release(v, p.getString("aNotes", "") ?: "", p.getString("aUrl", "") ?: "", p.getLong("aSize", 0))

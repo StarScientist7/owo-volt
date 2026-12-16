@@ -297,6 +297,7 @@ fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List
     fun TextView.small() = apply { textSize = 11.5f; setPadding(dpi(14), dpi(10), dpi(14), dpi(10)) }   // slimmer keys
     onSupport?.let { f -> (key("Support & feedback ♥", Key.AMBER) { dlg.dismiss(); f() }.small()).let { b -> box.addView(b, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
         stops += Stop("support & feedback", "Tell OWO what you think (an idea, a bug, a kind word), straight to the person who makes it. And if OWO helps you, a small tip is welcome. Totally optional.", { listOf(b) }) } }
+    box.addView(Love.shareRow(this, { t, s, c -> label(t, s, c) }, Pal.ink, Pal.muted, Pal.amber, Pal.line))
     // the little tools: one row of drawn tiles instead of a stack of buttons (room for more later, same height)
     val tools = LinearLayout(this)
     val doodles = mutableListOf<Doodle>()
