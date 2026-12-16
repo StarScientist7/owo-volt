@@ -54,7 +54,10 @@ class Owo(c: Context, private val portrait: Boolean = false) : View(c) {
     private var speech = ""; private var speechT = -1f; private var speechDur = 0f
     private var speechLayout: android.text.StaticLayout? = null
     private val tp = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private var held = ""
+    private fun sayHeld() { if (held.isNotEmpty()) { val h = held; held = ""; postDelayed({ say(h) }, 900) } }
     fun say(text: String) {
+        if (!portrait && !onStage && text.isNotBlank()) { held = text; return }   // not out yet: say it when he walks on
         if (portrait || !onStage || text.isBlank()) return
         speech = text; speechT = 0f; speechLayout = null
         speechDur = (2.4f + text.length * 0.055f).coerceIn(2.8f, 6.5f)
@@ -116,11 +119,11 @@ class Owo(c: Context, private val portrait: Boolean = false) : View(c) {
 
     /** on opening: he hops down from behind the (i) onto the first floor that fits him */
     fun enter() {
-        if (!moving || portrait) { onStage = true; place(); invalidate(); return }
+        if (!moving || portrait) { onStage = true; place(); invalidate(); sayHeld(); return }
         if (onStage) return
         val f = floors().firstOrNull() ?: run { postDelayed({ enter() }, 800); return }   // layout not ready yet
         val h = hideOf?.invoke()
-        onStage = true; floor = 0; face = -1f
+        onStage = true; floor = 0; face = -1f; sayHeld()
         if (h == null) { place(); kick(); return }
         x = h.centerX(); gy = h.bottom - d(2f)
         hx0 = x; hy0 = gy; hopTo = 0

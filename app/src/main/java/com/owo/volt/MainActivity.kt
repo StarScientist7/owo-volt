@@ -426,6 +426,7 @@ class MainActivity : Activity() {
             else if (wasWelcomed && Love.shouldAskInvite(this)) owo.post { if (!isFinishing) inviteAskSheet() }
             else if (wasWelcomed && Brag.due(this) != null) Brag.due(this)?.let { m -> owo.post { if (!isFinishing) bragSheet(m) } }
             else if (wasWelcomed && !WhatsNew.shownNow && TipJar.due(this)) owo.post { if (!isFinishing) tipSheet() }
+            else if (wasWelcomed && !WhatsNew.shownNow) Love.shareNudge(this)?.let { line -> owo.postDelayed({ if (!isFinishing) owo.say(line) }, 1800) }
         }
         Updater.check(this, "owo-volt", false) { r -> updStrip(); r?.let { offerUpdate(it) } }
         owoTest(intent)

@@ -297,7 +297,7 @@ fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List
     fun TextView.small() = apply { textSize = 11.5f; setPadding(dpi(14), dpi(10), dpi(14), dpi(10)) }   // slimmer keys
     onSupport?.let { f -> (key("Support & feedback ♥", Key.AMBER) { dlg.dismiss(); f() }.small()).let { b -> box.addView(b, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
         stops += Stop("support & feedback", "Tell OWO what you think (an idea, a bug, a kind word), straight to the person who makes it. And if OWO helps you, a small tip is welcome. Totally optional.", { listOf(b) }) } }
-    box.addView(Love.shareRow(this, { t, s, c -> label(t, s, c) }, Pal.ink, Pal.muted, Pal.amber, Pal.line))
+    box.addView(Love.shareRow(this, { t, s, c -> label(t, s, c) }, Pal.ink, Pal.muted, Pal.amber, Pal.line, ask = { off -> countsOffSheet(off) }))
     // the little tools: one row of drawn tiles instead of a stack of buttons (room for more later, same height)
     val tools = LinearLayout(this)
     val doodles = mutableListOf<Doodle>()
@@ -328,4 +328,14 @@ fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List
     if (Tour.aboutNext) { Tour.aboutNext = false
         box.postDelayed({ touring = true
             Tour.run(this, box.parent as ScrollView, stops, onEnd = { touring = false }, root = dlg.findViewById(android.R.id.content)) }, 450) }
+}
+
+/** the tiny "why" before counts go off, in this app's own sheet style */
+fun Activity.countsOffSheet(off: () -> Unit) {
+    val (dlg, box) = openSheet()
+    box.addView(caps("Before you switch off…", Pal.amber).apply { textSize = 12f })
+    box.addView(label(Love.WHY, 15f, Pal.ink, Fonts.main).apply { setLineSpacing(0f, 1.3f) }, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+    box.addView(key("Keep sharing ♥", Key.AMBER) { dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
+    box.addView(label("Switch off", 15f, Pal.muted, Fonts.main).apply { gravity = Gravity.CENTER; setPadding(0, dpi(14), 0, dpi(6)); setOnClickListener { dlg.dismiss(); off() } }, lin(MATCH, WRAP))
+    dlg.show()
 }
