@@ -7,9 +7,9 @@ import android.content.pm.ApplicationInfo
 object WhatsNew {
     /** the release these notes belong to: update both with every release.
      *  STAR's rule: at most 5 items and at most 2 jokes (share line + one more); the rest short and plain. */
-    const val FOR = "2.2.2"
+    const val FOR = "2.2.3"
     val ITEMS = listOf(
-        "Counts, explained" to "Switching the anonymous counts off now shows you first what they're for. Saying no is still one tap. OWO may sigh about it once in a while.")
+        "Share it the OWO way" to "Sending the app to a friend? OWO DROP does it with zero data.")
 
     private fun p(c: Context) = c.getSharedPreferences("whatsnew", Context.MODE_PRIVATE)
     private fun ver(c: Context) = (c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "").removeSuffix("-test")

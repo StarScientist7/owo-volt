@@ -20,8 +20,8 @@ android {
         applicationId = "com.owo.volt"
         minSdk = 29
         targetSdk = 34
-        versionCode = 16
-        versionName = "2.2.2"
+        versionCode = 17
+        versionName = "2.2.3"
     }
     signingConfigs {
         if (keyProps.containsKey("storeFile")) create("release") {
