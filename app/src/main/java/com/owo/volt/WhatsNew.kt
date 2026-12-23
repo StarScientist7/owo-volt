@@ -7,9 +7,13 @@ import android.content.pm.ApplicationInfo
 object WhatsNew {
     /** the release these notes belong to: update both with every release.
      *  STAR's rule: at most 5 items and at most 2 jokes (share line + one more); the rest short and plain. */
-    const val FOR = "2.2.3"
+    const val FOR = "2.3.0"
     val ITEMS = listOf(
-        "Share it the OWO way" to "Sending the app to a friend? OWO DROP does it with zero data.")
+        "Real battery health" to "See what your battery really holds, in mAh, against what it was built for. Plus charge cycles.",
+        "Full in 38 min" to "While charging, Volt tells you when it'll be full.",
+        "Power-cut report" to "Week, month, longest cut and the worst day. The power company owes you hours.",
+        "Battery left during a cut" to "Ava now says how long your battery will last while the power is off.",
+        "Fixed" to "A full battery unplugged at 100% no longer counts as a power cut.")
 
     private fun p(c: Context) = c.getSharedPreferences("whatsnew", Context.MODE_PRIVATE)
     private fun ver(c: Context) = (c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "").removeSuffix("-test")

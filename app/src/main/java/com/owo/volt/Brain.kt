@@ -106,7 +106,8 @@ object Brain {
                 if (s.alarmed) cancel(c, Notes.FULL)
                 // never guess (pulling the plug at 100% with the screen off looked like a cut): always ask.
                 // while anti-theft is armed, an unplug is its business.
-                if (!Theft.armed(c) && Volt.cutStart(c) == 0L) {
+                // STAR: never time an outage when the battery was already full (100%) — that's you unplugging.
+                if (!Theft.armed(c) && Volt.cutStart(c) == 0L && b.level < 100) {
                     // unplugged after the "battery full" alarm = almost surely you, not the mains
                     s.askStart = now; s.askEnd = 0; s.askAt = now; s.askAlarm = s.alarmed
                     val al = s.askAlarm
@@ -135,9 +136,24 @@ object Brain {
                     out.buzz = true; out.notes += { Notes.full(c, b.level) }
                 }
             }
+            // ---- battery health / wear (Volt features #1, #2, #5) ----
+            try { Health.sample(c, b) } catch (_: Exception) {}
+            if (b.plugged && b.level >= 100 && Health.wearDue(c)) out.notes += { Notes.wear(c) }
+            // ---- power cut: battery time left (Volt feature #4) ----
+            val cs = Volt.cutStart(c)
+            var cutLeft: Int? = null
+            if (cs > 0 && !b.plugged) {
+                Health.cutSaw(c, b, cs); cutLeft = Health.leftInCut(c, b, cs)
+                for (lv in listOf(50, 30)) if (b.level <= lv && b.level > 20 && Health.read(c).optInt("cutLvl") > lv && Health.cutSay(c, lv)) {   // only levels crossed during the cut
+                    val left = cutLeft
+                    out.speech += ("Power still off. Battery at ${b.level} percent." + (left?.let { " " + Health.leftText(it) } ?: "")) to
+                        (listOf("cutlvl_${b.level}") + (left?.let { Health.leftKeys(it) } ?: emptyList())); break }
+            }
             // ---- low battery ----
             if (!b.plugged && Volt.lowWarn(c)) for (lv in listOf(10, 20)) if (b.level <= lv && s.lowDone > lv) {
-                s.lowDone = lv; out.speech += "Battery low. ${b.level} percent left." to listOf("low_${b.level}"); out.buzz = true; break }
+                val left = cutLeft
+                s.lowDone = lv; out.speech += ("Battery low. ${b.level} percent left." + (left?.let { " " + Health.leftText(it) } ?: "")) to
+                    (listOf("low_${b.level}") + (left?.let { Health.leftKeys(it) } ?: emptyList())); out.buzz = true; break }
             // ---- hot ----
             if (b.tempC >= Volt.HOT_C && !s.hotDone) {
                 s.hotDone = true

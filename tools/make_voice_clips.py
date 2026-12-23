@@ -42,6 +42,11 @@ def phrases():
     for h in range(1, 49):
         p[f"hr_{h}"] = s(h, "hour")            # followed by "and N minutes."
         p[f"hr_{h}_end"] = s(h, "hour") + "."
+    # power-cut battery time left (2026-12-23)
+    for n in range(21, 51): p[f"cutlvl_{n}"] = f"Power still off. Battery at {n} percent."
+    p["left_lt10"] = "Less than 10 minutes left."
+    for m in (10, 20, 30, 40, 50): p[f"left_m_{m}"] = f"About {m} minutes left."
+    for h in range(1, 31): p[f"left_h_{h}"] = f"About {s(h, 'hour')} left."
     return p
 
 async def main():

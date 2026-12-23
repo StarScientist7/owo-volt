@@ -36,6 +36,8 @@ object Notes {
     fun statusNote(c: Context, txt: String): Notification { channels(c)
         return Notification.Builder(c, "watch").setSmallIcon(R.drawable.ic_stat_volt).setContentTitle("OWO VOLT")
             .setContentText(txt).setOngoing(true).setContentIntent(openApp(c)).build() }
+    /** WEAR TIP (Volt feature #5): once per charge after 2 h at 100% */
+    fun wear(c: Context) = post(c, FULL, "info", "🔋 At 100% for 2 hours", "Unplugging now helps your battery last longer. Most wear happens while it sits full and warm.")
     fun status(c: Context, txt: String) = nm(c).notify(STATUS, statusNote(c, txt))
 
     fun full(c: Context, level: Int) = post(c, FULL, "alarm", "🔌 Unplug now: $level%", "Repeats every minute (up to 5 times) until you unplug",

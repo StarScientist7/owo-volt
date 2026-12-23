@@ -39,7 +39,7 @@ object TipJar {
         listOf(t?.networkCountryIso, t?.simCountryIso, Locale.getDefault().country).firstOrNull { !it.isNullOrBlank() }
     } catch (_: Exception) { null }?.uppercase() ?: ""
 
-    fun canTip(c: Context) = WORLDWIDE
+    fun canTip(c: Context) = WORLDWIDE && !BuildConfig.PLAY   // Play: no outside payment links (Play Billing only)
 
     /** region-fit line: data-bundle jokes only where data is costly */
     fun line(c: Context): String = when {

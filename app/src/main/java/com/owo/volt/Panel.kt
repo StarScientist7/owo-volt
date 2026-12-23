@@ -254,6 +254,8 @@ fun Activity.openSheet(): Pair<Dialog, LinearLayout> {
     dlg.window!!.apply {
         setBackgroundDrawable(ColorDrawable(0))
         setLayout(MATCH, WRAP); setGravity(Gravity.BOTTOM)
+        if (android.os.Build.VERSION.SDK_INT >= 35) { val t0 = box; val pb0 = t0.paddingBottom   // Android 15+ (edge to edge): keep the sheet clear of the nav bar and keyboard
+            decorView.setOnApplyWindowInsetsListener { v, ins -> t0.setPadding(t0.paddingLeft, t0.paddingTop, t0.paddingRight, pb0 + ins.getInsets(android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.ime()).bottom); v.onApplyWindowInsets(ins) } }
         setWindowAnimations(android.R.style.Animation_InputMethod); setDimAmount(0.6f)
     }
     return dlg to box
@@ -284,7 +286,7 @@ fun Activity.aboutSheet(name: String, tagline: String, blurb: String, rows: List
     // love tracker card is TIK-only now; Love.kt still sends the anonymous stats for OWO STATS
     box.addView(View(this), lin(1, dpi(14)))
     val all = listOf("PART OF" to "The OWO apps") + rows +
-        listOf("FONT" to "B612 by Airbus / the B612 Project (SIL Open Font Licence)", "SOURCE" to "github.com/$repo")
+        listOf("FONT" to "B612 by Airbus / the B612 Project (SIL Open Font Licence)")   // SOURCE row removed (STAR, 2026-12-23)
     for ((k, v) in all) {
         box.addView(View(this).apply { setBackgroundColor(Pal.line) }, lin(MATCH, dpi(1)))
         val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(11), 0, dpi(11)) }

@@ -2,4 +2,8 @@
 <!-- Play build only (-Pplay=true): Play does not allow apps to install their own updates -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <!-- Play: no Accessibility keep-alive, no alarm-clock right (Volt is not an alarm app), no direct battery-exemption request -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+    <application><service android:name=".KeepAlive" tools:node="remove" /></application>
 </manifest>

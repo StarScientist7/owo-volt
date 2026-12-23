@@ -205,7 +205,7 @@ class MainActivity : Activity() {
         val scrim = scrim()
         frame.addView(scrim, FrameLayout.LayoutParams(MATCH, 0))
         frame.setOnApplyWindowInsetsListener { _, ins ->
-            col.setPadding(dpi(18), dpi(22) + ins.systemWindowInsetTop, dpi(18), dpi(36))
+            col.setPadding(dpi(18), dpi(22) + ins.systemWindowInsetTop, dpi(18), dpi(36) + (if (android.os.Build.VERSION.SDK_INT >= 35) ins.systemWindowInsetBottom else 0))   // Android 15+: clear of the nav bar
             scrim.layoutParams = scrim.layoutParams.apply { height = ins.systemWindowInsetTop + dpi(16) }
             ins
         }
@@ -381,6 +381,7 @@ class MainActivity : Activity() {
         cutList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         cuts.addView(cutList, lin(MATCH, WRAP).apply { topMargin = dpi(8) })
         col.addView(cuts, lin(MATCH, WRAP)); cutsBox = cuts
+        col.addView(key("Power-cut report ›") { cutReport() }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
         col.addView(label("Every unplug asks: was that a power cut? No answer in 5 minutes counts as one (unless the full-battery alarm had rung). Tap an entry to remove it.",
             12f, Pal.muted).apply { setLineSpacing(0f, 1.3f) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
 
@@ -433,7 +434,8 @@ class MainActivity : Activity() {
         lastTouch = System.currentTimeMillis(); factsThisVisit = 0; owo.removeCallbacks(idle); owo.postDelayed(idle, 5_000)
         show(Volt.read(this, registerReceiver(batt, IntentFilter(Intent.ACTION_BATTERY_CHANGED))))
         refreshToggles(false); tick.run()
-        val keepAlive = (Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
+        // Play build has no Accessibility keep-alive (Play bans it)
+        val keepAlive = BuildConfig.PLAY || (Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
             .contains("$packageName/")
         val battOk = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         when {
@@ -443,8 +445,11 @@ class MainActivity : Activity() {
                 banner.visibility = View.VISIBLE
             }
             !battOk -> {
-                bannerText.text = "Battery saver can stop OWO Volt. Tap to let it run in the background."
-                banner.setOnClickListener { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+                bannerText.text = if (BuildConfig.PLAY) "Battery saver can stop OWO Volt. Tap, then Battery → Unrestricted."
+                    else "Battery saver can stop OWO Volt. Tap to let it run in the background."
+                // Play build has no direct battery-exemption request: it opens OWO Volt's own settings page
+                banner.setOnClickListener { startActivity(if (BuildConfig.PLAY) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
                 banner.visibility = View.VISIBLE
             }
             else -> banner.visibility = View.GONE
@@ -468,7 +473,8 @@ class MainActivity : Activity() {
         meter.target = Volt.target(this)
         meter.status = when {
             hot -> "TOO HOT"; meter.full -> "FULL · UNPLUG"
-            b.plugged -> "CHARGING" + (b.mA?.let { " · ${abs(it)} mA" } ?: "")
+            // FULL IN (Volt feature #2)
+            b.plugged -> "CHARGING" + (Health.fullIn(this, b, Volt.target(this))?.let { " · ${if (Volt.target(this) >= 100) "FULL" else "${Volt.target(this)}%"} IN ${if (it < 60) "$it MIN" else "${it / 60} H ${it % 60} MIN"}" } ?: (b.mA?.let { " · ${abs(it)} mA" } ?: ""))
             else -> "ON BATTERY" + (b.mA?.let { " · ${abs(it)} mA" } ?: "")
         }
         meter.invalidate()
@@ -477,9 +483,17 @@ class MainActivity : Activity() {
         temp.first.setTextColor(if (hot) Pal.red else Pal.ink)
         temp.second.text = if (hot) "Too hot, unplug" else "Normal under ${Volt.HOT_C.toInt()}°C"
         volt.first.text = "%.2f V".format(b.volts); volt.second.text = "Cell voltage"
-        health.first.text = b.health
-        health.first.setTextColor(if (b.health == "GOOD") Pal.green else Pal.red)
-        health.second.text = "Reported by the phone"
+        // REAL HEALTH (Volt feature #1): measured capacity vs what it was built to hold
+        val (meas, des) = Health.capacity(this)
+        if (b.health == "GOOD" && meas != null && des != null) {
+            val pct = (meas * 100 / des).coerceAtMost(100)
+            health.first.text = "$pct%"; health.first.setTextColor(if (pct >= 80) Pal.green else if (pct >= 65) Pal.amber else Pal.red)
+            health.second.text = "%,d of %,d mAh · %.0f cycles".format(meas, des, Health.cycles(this))
+        } else {
+            health.first.text = b.health
+            health.first.setTextColor(if (b.health == "GOOD") Pal.green else Pal.red)
+            health.second.text = if (meas == null && b.health == "GOOD") "Measuring… (a few charges)" else "Reported by the phone"
+        }
         val m = b.mA
         if (m == null) { cur.first.text = "—"; cur.second.text = "Not shown on this phone" }
         else {
@@ -487,6 +501,35 @@ class MainActivity : Activity() {
             cur.first.text = "$a mA"
             cur.second.text = "%s · %.1f W".format(if (b.plugged) "In" else "Out", a * b.volts / 1000)
         }
+    }
+
+    /** POWER-CUT REPORT (Volt feature #3): week, month, longest, worst day, hours of light lost */
+    private fun cutReport() {
+        val (dlg, box) = openSheet()
+        val cuts = Volt.cuts(this); val now = System.currentTimeMillis()
+        val month = java.util.Calendar.getInstance().apply { set(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0) }.timeInMillis
+        fun inside(from: Long) = cuts.filter { it.end >= from }.sumOf { it.end - maxOf(it.start, from) }
+        box.addView(label("Power-cut report", 24f, Pal.ink, Fonts.bold))
+        box.addView(label("From everything Volt has logged on this phone.", 13f, Pal.muted), lin(MATCH, WRAP).apply { bottomMargin = dpi(14) })
+        fun stat(name: String, v: String, sub: String = "") = box.addView(LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(9), 0, dpi(9))
+            addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(caps(name)); if (sub.isNotEmpty()) addView(label(sub, 12f, Pal.muted)) }, lin(0, WRAP, 1f))
+            addView(label(v, 18f, Pal.amber, Fonts.monoBold)) }, lin(MATCH, WRAP))
+        val week = cuts.filter { it.end >= Volt.weekStart() }; val mon = cuts.filter { it.end >= month }
+        stat("This week", Volt.dur(inside(Volt.weekStart())), "${week.size} cut${if (week.size == 1) "" else "s"}")
+        stat("This month", Volt.dur(inside(month)), "${mon.size} cut${if (mon.size == 1) "" else "s"}")
+        cuts.maxByOrNull { it.end - it.start }?.let { stat("Longest ever", Volt.dur(it.end - it.start), Volt.clock(it.start)) }
+        val byDay = cuts.groupBy { java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.UK).format(java.util.Date(it.start)) }.mapValues { e -> e.value.sumOf { it.end - it.start } }
+        byDay.maxByOrNull { it.value }?.let { stat("Worst day", Volt.dur(it.value), it.key) }
+        val wd = cuts.groupBy { java.text.SimpleDateFormat("EEEE", java.util.Locale.UK).format(java.util.Date(it.start)) }.mapValues { e -> e.value.sumOf { it.end - it.start } }
+        if (cuts.size >= 5) wd.maxByOrNull { it.value }?.let { stat("Cuts love", it.key + "s", "the day with the most off-time") }
+        val hr = cuts.groupBy { java.util.Calendar.getInstance().apply { timeInMillis = it.start }.get(java.util.Calendar.HOUR_OF_DAY) }.maxByOrNull { it.value.size }
+        if (cuts.size >= 5 && hr != null) stat("Usual start", "%02d:00".format(hr.key), "charge up before then")
+        if (cuts.isEmpty()) box.addView(label("No cuts logged yet. Lucky you!", 15f, Pal.muted), lin(MATCH, WRAP).apply { topMargin = dpi(8) })
+        else box.addView(label(listOf("The power company owes you ${Volt.dur(inside(month))} this month. Don't wait up for the refund.",
+            "Every cut logged is one less argument about \"was it really that long?\"",
+            "Charge before ${hr?.key?.let { "%02d:00".format(it) } ?: "the usual time"} and the next cut is just a nap.").random(), 13.5f, Pal.ink).apply { setPadding(0, dpi(14), 0, 0) })
+        box.addView(key("Close") { dlg.dismiss() }, lin(MATCH, WRAP).apply { topMargin = dpi(16) })
+        dlg.show()
     }
 
     private val voice by lazy { Voice(this) }

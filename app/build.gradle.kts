@@ -13,15 +13,15 @@ val keyProps = Properties().apply {
 }
 android {
     namespace = "com.owo.volt"
-    compileSdk = 34
+    compileSdk = 36
     defaultConfig {
         // Play build: ./gradlew bundleRelease -Pplay=true (no self-updater, no install permission)
         buildConfigField("boolean", "PLAY", (project.findProperty("play") == "true").toString())
         applicationId = "com.owo.volt"
         minSdk = 29
-        targetSdk = 34
-        versionCode = 17
-        versionName = "2.2.3"
+        targetSdk = 36
+        versionCode = 18
+        versionName = "2.3.0"
     }
     signingConfigs {
         if (keyProps.containsKey("storeFile")) create("release") {
@@ -55,4 +55,6 @@ dependencies {
     implementation("androidx.camera:camera-video:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
     implementation("androidx.activity:activity-ktx:1.8.2")
+    // Play warned: CameraX 1.3.4 pulls androidx.fragment 1.1.0 (outdated SDK). Pin a current one.
+    implementation("androidx.fragment:fragment:1.8.5")
 }
