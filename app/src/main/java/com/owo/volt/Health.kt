@@ -15,20 +15,27 @@ object Health {
         val j = try { JSONObject(f(c).readText()) } catch (_: Exception) { JSONObject() }
         val r = block(j); try { Volt.writeAtomic(f(c), j.toString()) } catch (_: Exception) {}; r
     }
-    fun read(c: Context): JSONObject = synchronized(lock) { try { JSONObject(f(c).readText()) } catch (_: Exception) { JSONObject() } }
+    /** no lock: the file is swapped whole, and the screen must not wait for a save */
+    fun read(c: Context): JSONObject = try { JSONObject(f(c).readText()) } catch (_: Exception) { JSONObject() }
 
     /** what the battery was built to hold, from Android's power profile (null when the phone hides it) */
-    fun design(c: Context): Int? = try {
+    private var built: Int? = null                 // read once: it never changes, and the screen asks at every battery update
+    fun design(c: Context): Int? = built ?: try {
         val cls = Class.forName("com.android.internal.os.PowerProfile")
         val pp = cls.getConstructor(Context::class.java).newInstance(c)
-        (cls.getMethod("getBatteryCapacity").invoke(pp) as Double).toInt().takeIf { it in 500..30000 }
+        (cls.getMethod("getBatteryCapacity").invoke(pp) as Double).toInt().takeIf { it in 500..30000 }.also { built = it }
     } catch (_: Exception) { null }
     /** charge in the battery right now, mAh (null when the phone doesn't say) */
     fun charge(c: Context): Int? = (c.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
         .takeIf { it > 0 && it != Int.MIN_VALUE }?.let { if (it > 100_000) it / 1000 else it }   // most phones say µAh
 
-    /** called every minute (Brain.tick) */
-    fun sample(c: Context, b: Volt.Batt) = edit(c) { j ->
+    /** called every minute and at every battery update (Brain.tick); some phones send one every second, so nothing new = nothing written */
+    fun sample(c: Context, b: Volt.Batt) {
+        val z = read(c).optJSONArray("hist")?.let { it.optJSONArray(it.length() - 1) }
+        if (z != null && System.currentTimeMillis() - z.getLong(0) in 0 until 50_000 && z.getInt(1) == b.level && (z.getInt(2) == 1) == b.plugged) return
+        take(c, b)
+    }
+    private fun take(c: Context, b: Volt.Batt) = edit(c) { j ->
         val now = System.currentTimeMillis()
         // capacity: charge ÷ level, averaged slowly; only mid-range levels (ends are fuzzy)
         val q = charge(c)
@@ -87,7 +94,7 @@ object Health {
         return (b.level / (drop / mins)).toInt().coerceIn(1, 60 * 72)
     }
     /** remember the level when this cut began; returns levels already announced in this cut */
-    fun cutSaw(c: Context, b: Volt.Batt, cutStart: Long) = edit(c) { j ->
+    fun cutSaw(c: Context, b: Volt.Batt, cutStart: Long) = if (read(c).optLong("cutKey") == cutStart) Unit else edit(c) { j ->
         if (j.optLong("cutKey") != cutStart) { j.put("cutKey", cutStart); j.put("cutLvl", b.level); j.put("cutAt", System.currentTimeMillis()); j.put("cutSaid", JSONArray()) }
         Unit
     }
@@ -96,9 +103,10 @@ object Health {
         if ((0 until s.length()).any { s.getInt(it) == lv }) false else { s.put(lv); j.put("cutSaid", s); true }
     }
     /** true once per charge after 2 h at 100% */
-    fun wearDue(c: Context): Boolean = edit(c) { j ->
-        val fs = j.optLong("fullSince")
-        if (fs > 0 && System.currentTimeMillis() - fs > 2 * 3600_000L && !j.optBoolean("wearSaid")) { j.put("wearSaid", true); true } else false
+    fun wearDue(c: Context): Boolean {
+        val j = read(c); val fs = j.optLong("fullSince")
+        if (fs <= 0 || System.currentTimeMillis() - fs <= 2 * 3600_000L || j.optBoolean("wearSaid")) return false
+        edit(c) { it.put("wearSaid", true) }; return true
     }
 
     /** "About 3 hours left." clips */

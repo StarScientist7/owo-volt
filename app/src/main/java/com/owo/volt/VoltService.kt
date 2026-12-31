@@ -19,15 +19,18 @@ class VoltService : Service() {
     private val h = android.os.Handler(android.os.Looper.getMainLooper())
     private lateinit var theft: Theft
     private var lastPlugged: Boolean? = null
-    private val decide: Runnable = Runnable { run(Brain.tick(this)) }
+    private var up = false
+    private val decide: Runnable = Runnable { Brain.tickSoon(this) { run(it) } }
 
     /** do what the brain says; if a power-cut decision is pending, look again when it's due */
     private fun run(out: Brain.Out) {
+        if (!up) return            // the service closed while the brain was busy
         Brain.perform(this, out, voice, { tts }) {}
+        if (stale) { stale = false; Widgets.refresh(this) }       // after the tick: they show what it saved
         out.recheckMs?.let { h.removeCallbacks(decide); h.postDelayed(decide, it) }
     }
 
-    private var wLevel = -2; private var wPlug: Boolean? = null
+    private var stale = false; private var wLevel = -2; private var wPlug: Boolean? = null
     private val rx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
@@ -37,9 +40,9 @@ class VoltService : Service() {
                         ?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
                     if ((i.action == Intent.ACTION_POWER_DISCONNECTED || (lastPlugged == true && !plugged))) theft.onUnplugged()
                     if (i.action != Intent.ACTION_POWER_DISCONNECTED) lastPlugged = plugged else lastPlugged = false
-                    run(Brain.tick(c))
                     val lv = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
-                    if (lv != wLevel || plugged != wPlug) { wLevel = lv; wPlug = plugged; Widgets.refresh(c) }   // widgets follow level/plug changes
+                    if (lv != wLevel || plugged != wPlug) { wLevel = lv; wPlug = plugged; stale = true }   // widgets follow level/plug changes
+                    Brain.tickSoon(this@VoltService) { run(it) }
                 }
             }
         }
@@ -49,7 +52,10 @@ class VoltService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        startForeground(Notes.STATUS, Notes.statusNote(this, "watching battery…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        // Android 12+ may restart a closed service in the background, then refuse it: bow out, the every-minute check carries on
+        try { startForeground(Notes.STATUS, Notes.statusNote(this, "watching battery…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
+        catch (_: IllegalStateException) { Brain.schedule(this); stopSelf(); return }
+        up = true
         voice = Voice(this)
         theft = Theft(this, voice)
         tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts?.language = Locale.US }
@@ -61,6 +67,7 @@ class VoltService : Service() {
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        if (!up) return START_NOT_STICKY
         when (i?.action) {
             ACT_ARM -> theft.arm()
             ACT_DISARM -> theft.disarm(spoken = true)
@@ -69,7 +76,8 @@ class VoltService : Service() {
     }
 
     override fun onDestroy() {
-        h.removeCallbacksAndMessages(null)
+        if (!up) { super.onDestroy(); return }
+        up = false; h.removeCallbacksAndMessages(null)
         try { unregisterReceiver(rx) } catch (_: Exception) {}
         theft.release(); voice.stop(); tts?.shutdown(); super.onDestroy()
     }

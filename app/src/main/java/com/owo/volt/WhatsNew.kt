@@ -7,13 +7,12 @@ import android.content.pm.ApplicationInfo
 object WhatsNew {
     /** the release these notes belong to: update both with every release.
      *  STAR's rule: at most 5 items and at most 2 jokes (share line + one more); the rest short and plain. */
-    const val FOR = "2.3.0"
+    const val FOR = "2.3.1"
     val ITEMS = listOf(
-        "Real battery health" to "See what your battery really holds, in mAh, against what it was built for. Plus charge cycles.",
-        "Full in 38 min" to "While charging, Volt tells you when it'll be full.",
-        "Power-cut report" to "Week, month, longest cut and the worst day. The power company owes you hours.",
-        "Battery left during a cut" to "Ava now says how long your battery will last while the power is off.",
-        "Fixed" to "A full battery unplugged at 100% no longer counts as a power cut.")
+        "No more freezing" to "Volt could stop responding while it saved its battery notes. It now does that out of your way.",
+        "The anti-theft screen holds" to "On Android 16, a swipe back could close it. Not any more. Nice try, thief.",
+        "Crashes fixed" to "On Android 10 and 11 Volt crashed the moment you opened it, and some phones got stuck in a crash loop. Sorry about that.",
+        "Back goes back" to "On Android 16, Back during the tour threw you out of the app. Now it just closes the tour.")
 
     private fun p(c: Context) = c.getSharedPreferences("whatsnew", Context.MODE_PRIVATE)
     private fun ver(c: Context) = (c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "").removeSuffix("-test")

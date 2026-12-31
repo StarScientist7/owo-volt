@@ -187,8 +187,9 @@ class MainActivity : Activity() {
     private val tickH = Handler(Looper.getMainLooper())
     private val tick = object : Runnable { override fun run() { refreshCuts(); tickH.postDelayed(this, 15_000) } }
 
+    private val cutsSoon = Runnable { refreshCuts() }
     private val batt = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { show(Volt.read(c, i)); tickH.postDelayed({ refreshCuts() }, 1500) }
+        override fun onReceive(c: Context, i: Intent) { show(Volt.read(c, i)); tickH.removeCallbacks(cutsSoon); tickH.postDelayed(cutsSoon, 1500) }
     }
 
     override fun onCreate(b: Bundle?) {
@@ -541,9 +542,7 @@ class MainActivity : Activity() {
     /** answer the power-cut question from the app (same path as the notification buttons) */
     private fun answer(act: String) {
         haptic()
-        val out = Brain.action(this, act)
-        Brain.perform(this, out, voice, { null }) {}
-        refreshCuts()
+        Brain.work({ Brain.action(applicationContext, act) }) { out -> Brain.perform(this, out, voice, { null }) {}; if (!isDestroyed) refreshCuts() }
     }
 
     private fun toggleTheft() {

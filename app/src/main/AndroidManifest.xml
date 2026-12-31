@@ -27,7 +27,7 @@
         <package android:name="com.owo.sentinel" />
     </queries>
 
-    <application android:name=".OwoApp"
+    <application android:enableOnBackInvokedCallback="false" android:name=".OwoApp"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

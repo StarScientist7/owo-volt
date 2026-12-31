@@ -28,14 +28,28 @@ object Brain {
     private const val POLL_MS = 60_000L
     const val ASK_MS = 5 * 60_000L      // no answer in 5 minutes = decided automatically
 
+    // ---------- off the screen's thread ----------
+    /** the one thread that changes the state files: a slow disk, or the other process holding the lock, must never freeze the app */
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "volt-brain").apply { isDaemon = true } }
+    private val ui by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val ticking = java.util.concurrent.atomic.AtomicBoolean()
+
+    /** [job] in the background, then [then] with its answer on the main thread */
+    fun work(job: () -> Out, then: (Out) -> Unit) = io.execute {
+        val out = try { job() } catch (e: java.io.IOException) { android.util.Log.e("OwoVolt", "state", e); Out() }
+        ui.post { then(out) }
+    }
+    /** a tick reads the battery itself, so one that is still waiting its turn speaks for all that come meanwhile */
+    fun tickSoon(c: Context, then: (Out) -> Unit) { if (ticking.compareAndSet(false, true)) work({ ticking.set(false); tick(c) }, then) }
+
     /** screen on/off and unlock, recorded by the service (the poll process reads them from the file) */
     fun screen(c: Context, action: String) {
         val now = System.currentTimeMillis()
-        locked(c) { s -> when (action) {
+        work({ locked(c) { s -> when (action) {
             Intent.ACTION_SCREEN_ON -> { if (!s.screenOn) s.screenOnAt = now; s.screenOn = true }
             Intent.ACTION_SCREEN_OFF -> s.screenOn = false
             Intent.ACTION_USER_PRESENT -> { s.unlockAt = now; if (!s.screenOn) { s.screenOn = true; s.screenOnAt = now } }
-            else -> {} }; Unit }
+            else -> {} }; Unit }; Out() }) {}
     }
 
     data class State(var plugged: Boolean? = null, var alarmed: Boolean = false, var alarmCount: Int = 0,
@@ -47,14 +61,18 @@ object Brain {
                      var askAt: Long = 0, var askAlarm: Boolean = false)
 
     // ---------- state file (cross-process lock) ----------
-    private fun <T> locked(c: Context, f: (State) -> T): T {
-        val file = File(c.filesDir, "state.json")
+    private const val WAIT_MS = 4_000L
+    /** change the state, one process at a time. Gives up after [WAIT_MS]: the phone may have frozen the other process with the lock in its hand */
+    private fun locked(c: Context, f: (State) -> Unit) {
+        val file = File(c.filesDir, "state.json"); val until = SystemClock.elapsedRealtime() + WAIT_MS
         RandomAccessFile(File(c.filesDir, "state.lock"), "rw").channel.use { ch ->
-            ch.lock().use {
-                val s = load(file); val r = f(s); save(file, s); return r
-            }
+            var lock = ch.tryLock()
+            while (lock == null) { if (SystemClock.elapsedRealtime() > until) throw java.io.IOException("state is busy"); Thread.sleep(50); lock = ch.tryLock() }
+            lock.use { val s = load(file); val was = s.copy(); f(s); if (s != was) save(file, s) }
         }
     }
+    /** just look, no lock: the file is swapped whole, so it is never half written */
+    fun peek(c: Context): State = load(File(c.filesDir, "state.json"))
 
     private fun load(f: File): State = try {
         val j = JSONObject(f.readText())
@@ -79,10 +97,7 @@ object Brain {
         var recheckMs: Long? = null
         val notes = mutableListOf<() -> Unit>() }
 
-    /** Look at the battery right now and react. Safe to call from both processes, any number of times. */
-    /** a copy of the state, for the widgets */
-    fun peek(c: Context): State = locked(c) { it.copy() }
-
+    /** Look at the battery right now and react. Safe to call from both processes, any number of times, never on the main thread. */
     fun tick(c: Context): Out {
         val out = Out()
         val b = Volt.read(c, c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))) ?: return out
@@ -193,14 +208,13 @@ object Brain {
                 Notes.ACT_END_CUT -> { Volt.cutStart(c).takeIf { it > 0 }?.let { endCut(c, it, now, out, spoken = false) } }
                 else -> {}
             }
-            Unit
         }
         return out
     }
 
     /** the open "was that a power cut?" question for the app screen: (start, end or 0), or null */
     data class Question(val start: Long, val end: Long, val deadline: Long, val afterAlarm: Boolean)
-    fun pendingQuestion(c: Context): Question? = locked(c) { s ->
+    fun pendingQuestion(c: Context): Question? = peek(c).let { s ->
         if (s.askStart > 0) Question(s.askStart, s.askEnd, s.askAt + ASK_MS, s.askAlarm) else null }
 
     private fun startCut(c: Context, start: Long, how: String, out: Out) {
@@ -239,7 +253,7 @@ object Brain {
         val pi = PendingIntent.getBroadcast(c, 7, Intent(c, PollReceiver::class.java).setAction(PollReceiver.TICK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val at = SystemClock.elapsedRealtime() + POLL_MS
-        if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi)
+        if (android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi)
         else am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi)
     }
 }
@@ -251,18 +265,19 @@ class PollReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val voice = Voice(c)
         var tts: TextToSpeech? = null
-        val out = if (i.action == TICK) Brain.tick(c) else Brain.action(c, i.action ?: "")
-        val needTts = Volt.voice(c) && out.speech.any { (_, k) -> k == null || !voice.has(k) }
-        val finish = {
-            tts?.shutdown(); pending.finish()
-            // end this process so the next alarm starts a fresh one HiOS hasn't frozen
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 300)
-        }
-        if (!needTts) Brain.perform(c, out, voice, { null }) { finish() }
-        else tts = TextToSpeech(c) { st ->
-            if (st == TextToSpeech.SUCCESS) tts?.language = Locale.US
-            Brain.perform(c, out, voice, { tts }) {
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ finish() }, 6000) }
+        Brain.work({ if (i.action == TICK) Brain.tick(c) else Brain.action(c, i.action ?: "") }) { out ->
+            val needTts = Volt.voice(c) && out.speech.any { (_, k) -> k == null || !voice.has(k) }
+            val finish = {
+                tts?.shutdown(); pending.finish()
+                // end this process so the next alarm starts a fresh one HiOS hasn't frozen
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 300)
+            }
+            if (!needTts) Brain.perform(c, out, voice, { null }) { finish() }
+            else tts = TextToSpeech(c) { st ->
+                if (st == TextToSpeech.SUCCESS) tts?.language = Locale.US
+                Brain.perform(c, out, voice, { tts }) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ finish() }, 6000) }
+            }
         }
     }
     companion object { const val TICK = "com.owo.volt.TICK" }
